@@ -44,6 +44,7 @@ public sealed class IncidentService(NotificationRouting routing, TimeProvider cl
                 OpenedAt = f.At,
                 LastFailureAt = f.At,
                 LastSuccessBeforeAt = f.LastSuccessAt,
+                LastAlertAt = f.At,
             };
             incident.Resources.Add(new IncidentResource
             {
@@ -53,8 +54,8 @@ public sealed class IncidentService(NotificationRouting routing, TimeProvider cl
             incident.Events.Add(new IncidentEvent { At = f.At, Type = "opened", Detail = $"{f.ConsecutiveFailures} consecutive failed checks" });
             db.Incidents.Add(incident);
             await db.SaveChangesAsync(ct); // assigns the incident number
-            Notify(db, incident, "opened", urgent: incident.Severity == IncidentSeverity.Urgent,
-                $"{incident.Code} opened: {incident.Title}", $"{f.ResourceLabel} — observed {f.Observed}, expected {f.Expected}.");
+            await NotifyAsync(db, incident, "opened", "opened", urgent: incident.Severity == IncidentSeverity.Urgent,
+                $"{incident.Code} opened: {incident.Title}", $"{f.ResourceLabel} — observed {f.Observed}, expected {f.Expected}.", ct);
             return incident;
         }
 
@@ -100,8 +101,9 @@ public sealed class IncidentService(NotificationRouting routing, TimeProvider cl
                 incident.Status = IncidentStatus.Resolved;
                 incident.ResolvedAt = at;
                 db.IncidentEvents.Add(new IncidentEvent { IncidentId = incident.Id, At = at, Type = "recovered", Detail = "All affected resources recovered" });
-                Notify(db, incident, "resolved", urgent: false, $"{incident.Code} recovered: {incident.Title}",
-                    $"Recovered after {Describe(at - incident.OpenedAt)}.");
+                incident.MutedUntil = null;
+                await NotifyAsync(db, incident, "resolved", "resolved", urgent: false, $"{incident.Code} recovered: {incident.Title}",
+                    $"Recovered after {Describe(at - incident.OpenedAt)}.", ct);
             }
             else
             {
@@ -120,26 +122,80 @@ public sealed class IncidentService(NotificationRouting routing, TimeProvider cl
         incident.AcknowledgedAt = now;
         incident.AcknowledgedBy = actor;
         db.IncidentEvents.Add(new IncidentEvent { IncidentId = incident.Id, At = now, Type = "acknowledged", Actor = actor, Channel = channel });
+        await NotifyAsync(db, incident, "acknowledged", "acknowledged", urgent: false,
+            $"{incident.Code} acknowledged by {actor}", $"{incident.Title}. Checks keep running; reminders stop.", ct);
         return true;
     }
 
-    private void Notify(AppDbContext db, Incident incident, string transition, bool urgent, string title, string body)
+    /// <summary>"Mute 1h": suppresses reminders for the incident until the given time. Checks and recovery detection continue.</summary>
+    public async Task<bool> MuteAsync(AppDbContext db, Guid incidentId, string actor, string channel, TimeSpan duration, CancellationToken ct)
     {
-        foreach (var (channel, destination) in routing.DestinationsFor(incident.ProjectId, urgent))
+        var incident = await db.Incidents.FirstOrDefaultAsync(i => i.Id == incidentId, ct);
+        if (incident is null || incident.Status == IncidentStatus.Resolved) return false;
+        var now = clock.GetUtcNow();
+        incident.MutedUntil = now + duration;
+        incident.MutedBy = actor;
+        db.IncidentEvents.Add(new IncidentEvent
+        {
+            IncidentId = incident.Id, At = now, Type = "muted", Actor = actor, Channel = channel,
+            Detail = $"until {incident.MutedUntil.Value.UtcDateTime:HH:mm} UTC",
+        });
+        // Each mute is its own event (two mutes may land in the same second), so it gets its own id.
+        await NotifyAsync(db, incident, "muted", $"muted:{Guid.CreateVersion7():N}", urgent: false,
+            $"{incident.Code} muted by {actor}", $"Reminders paused until {incident.MutedUntil.Value.UtcDateTime:HH:mm} UTC.", ct);
+        return true;
+    }
+
+    /// <summary>
+    /// Queues a reminder for every open, unacknowledged, unmuted urgent incident whose last alert is older than
+    /// the project's repeat interval. Called by the worker's delivery loop; saves its own changes.
+    /// </summary>
+    public async Task<int> EnqueueRemindersAsync(AppDbContext db, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        var candidates = await (from i in db.Incidents
+                                join p in db.Projects on i.ProjectId equals p.Id
+                                where i.Status == IncidentStatus.Open && i.Severity == IncidentSeverity.Urgent
+                                      && i.LastAlertAt != null && (i.MutedUntil == null || i.MutedUntil <= now)
+                                      && p.Incidents.RepeatAlertMinutes > 0 && !p.IsDemo
+                                select new { Incident = i, p.Incidents.RepeatAlertMinutes }).ToListAsync(ct);
+        var queued = 0;
+        foreach (var c in candidates.Where(c => c.Incident.LastAlertAt!.Value.AddMinutes(c.RepeatAlertMinutes) <= now))
+        {
+            var incident = c.Incident;
+            incident.ReminderCount++;
+            incident.LastAlertAt = now;
+            incident.MutedUntil = null;
+            db.IncidentEvents.Add(new IncidentEvent { IncidentId = incident.Id, At = now, Type = "reminder", Detail = $"reminder {incident.ReminderCount}" });
+            await NotifyAsync(db, incident, "reminder", $"reminder:{incident.ReminderCount}", urgent: true,
+                $"{incident.Code} still failing: {incident.Title}",
+                $"Open for {Describe(now - incident.OpenedAt)}, {incident.FailureCount} failed checks. Acknowledge to stop reminders.", ct);
+            queued++;
+        }
+        if (queued > 0) await db.SaveChangesAsync(ct);
+        return queued;
+    }
+
+    private async Task NotifyAsync(AppDbContext db, Incident incident, string kind, string dedupPart, bool urgent, string title, string body, CancellationToken ct)
+    {
+        var slug = await db.Projects.Where(p => p.Id == incident.ProjectId).Select(p => p.Slug).FirstAsync(ct);
+        var now = clock.GetUtcNow();
+        foreach (var (channel, destination) in await routing.DestinationsAsync(db, incident.ProjectId, kind, ct))
         {
             db.Outbox.Add(new OutboxMessage
             {
-                DedupKey = $"incident:{incident.Id}:{transition}:{channel}:{destination}",
+                DedupKey = $"incident:{incident.Id}:{dedupPart}:{channel}:{destination}",
                 Channel = channel,
                 Destination = destination,
                 ProjectId = incident.ProjectId,
                 IncidentId = incident.Id,
+                Kind = kind,
                 Urgent = urgent,
                 Title = title,
                 Body = body,
-                Link = $"/incidents/{incident.Number}",
-                CreatedAt = clock.GetUtcNow(),
-                NextAttemptAt = clock.GetUtcNow(),
+                Link = $"/p/{slug}/incidents/{incident.Number}",
+                CreatedAt = now,
+                NextAttemptAt = now,
             });
         }
     }

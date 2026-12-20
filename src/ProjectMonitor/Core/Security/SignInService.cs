@@ -72,7 +72,7 @@ public sealed class SignInService(
             await users.UpdateAsync(user);
             await users.SetLockoutEndDateAsync(user, now + duration);
             audit.Add(db, "signin.account-lockout", "locked", user.UserName, ip, detail: $"lockout {user.LockoutCount}, {duration.TotalMinutes:0} min");
-            NotifyLockout(user.UserName!, duration, now);
+            await NotifyLockoutAsync(user.UserName!, duration, now, ct);
             log.LogWarning("Account locked for {Minutes} min after repeated failed sign-ins (lockout {N})", duration.TotalMinutes, user.LockoutCount);
         }
         else await users.UpdateAsync(user);
@@ -87,18 +87,18 @@ public sealed class SignInService(
         if (started is { } d)
         {
             audit.Add(db, "signin.ip-lockout", "locked", null, ip, detail: $"{d.TotalMinutes:0} min");
-            NotifyLockout($"source {ip}", d, clock.GetUtcNow());
+            await NotifyLockoutAsync($"source {ip}", d, clock.GetUtcNow(), ct);
         }
         await db.SaveChangesAsync(ct);
         return new(SignInOutcome.Failed);
     }
 
-    private void NotifyLockout(string subject, TimeSpan duration, DateTimeOffset now)
+    private async Task NotifyLockoutAsync(string subject, TimeSpan duration, DateTimeOffset now, CancellationToken ct)
     {
         // Each lockout is its own event, written once in this request's save; the event id keeps two lockouts
         // of the same subject within one second (possible after an unlock) from colliding.
         var eventId = Guid.CreateVersion7();
-        foreach (var (channel, destination) in routing.DestinationsFor(Guid.Empty, urgent: true))
+        foreach (var (channel, destination) in await routing.DestinationsAsync(db, null, "lockout", ct))
         {
             db.Outbox.Add(new OutboxMessage
             {
@@ -106,6 +106,7 @@ public sealed class SignInService(
                 Channel = channel,
                 Destination = destination,
                 ProjectId = Guid.Empty,
+                Kind = "lockout",
                 Urgent = true,
                 Title = "Sign-in lockout",
                 Body = $"Repeated failed sign-ins locked {subject} for {duration.TotalMinutes:0} minutes.",

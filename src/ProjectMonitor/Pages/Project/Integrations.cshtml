@@ -1,13 +1,85 @@
 @page "/p/{slug}/integrations"
 @model ProjectMonitor.Pages.Project.IntegrationsModel
-@{ ViewData["Title"] = "Integrations · " + Model.Project.Name; }
+@using ProjectMonitor.Core.Notifications
+@{ ViewData["Title"] = "Integrations · " + Model.Project.Name; var now = DateTimeOffset.UtcNow; }
 <div class="page-head">
     <div>
         <div class="crumbs">Projects / <b>@Model.Project.Name</b></div>
         <h1>Integrations</h1>
-        <div class="sub">Optional. Core monitoring never depends on a connector.</div>
+        <div class="sub">Optional. Core monitoring never depends on a channel or connector.</div>
     </div>
 </div>
+@if (Model.Flash is not null) { <div class="alert ok" role="status">@Model.Flash</div> }
+@if (Model.Error is not null) { <div class="alert error" role="alert">@Model.Error</div> }
+
+<section class="panel" aria-labelledby="h-alerts" style="margin-bottom:16px">
+    <h2 id="h-alerts">Alert destinations</h2>
+    <p class="muted small">Incidents always appear in the dashboard and the in-app inbox. Destinations below also receive <b>urgent</b> alerts (openings, reminders, recoveries); Telegram and Slack messages update in place when someone acknowledges, mutes or the incident recovers.</p>
+    @if (Model.Routes.Count == 0) { <div class="empty"><b>No extra destinations</b>Add Web Push for your devices, a Telegram chat or a Slack channel.</div> }
+    else
+    {
+        <div class="table-wrap"><table class="data">
+            <thead><tr><th>Channel</th><th>Destination</th><th>Urgent alerts</th><th class="hide-sm">Weekly digest</th><th class="hide-sm">Last delivery</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var r in Model.Routes)
+            {
+                var connected = Model.Configured.Contains(r.Channel);
+                <tr>
+                    <td>@Channels.Label(r.Channel) @if (!connected) { <div class="status warn small">not connected</div> }</td>
+                    <td>@(r.Channel == Channels.WebPush ? "Members' devices" : r.Destination) @if (r.Label is not null) { <div class="muted small">@r.Label</div> }</td>
+                    <td>@if (Model.IsAdmin) { <form method="post" asp-page-handler="Toggle" asp-route-id="@r.Id" asp-route-field="urgent" class="inline"><button class="btn small" type="submit" aria-pressed="@(r.Urgent ? "true" : "false")">@(r.Urgent ? "On" : "Off")</button></form> } else { @(r.Urgent ? "On" : "Off") }</td>
+                    <td class="hide-sm">@if (Model.IsAdmin) { <form method="post" asp-page-handler="Toggle" asp-route-id="@r.Id" asp-route-field="digest" class="inline"><button class="btn small" type="submit" aria-pressed="@(r.Digest ? "true" : "false")">@(r.Digest ? "On" : "Off")</button></form> } else { @(r.Digest ? "On" : "Off") }</td>
+                    <td class="hide-sm small">
+                        @if (Model.LastDelivery.TryGetValue(r.Id, out var d))
+                        {
+                            if (d.SentAt is { } sent) { <span class="status ok">sent @Fmt.Ago(sent, now)</span> }
+                            else { <span class="status warn">pending@(d.Error is null ? "" : " · " + d.Error)</span> }
+                        }
+                        else { <span class="muted">—</span> }
+                    </td>
+                    <td class="nowrap">@if (Model.IsAdmin)
+                    {
+                        <form method="post" asp-page-handler="Test" asp-route-id="@r.Id" class="inline"><button class="btn small" type="submit">Send test</button></form>
+                        <form method="post" asp-page-handler="RemoveRoute" asp-route-id="@r.Id" class="inline"><button class="btn small" type="submit">Remove</button></form>
+                    }</td>
+                </tr>
+            }
+            </tbody>
+        </table></div>
+        <p class="muted small">The weekly digest starts with the maintenance checks of a later release; the setting is kept until then.</p>
+    }
+
+    @if (Model.IsAdmin)
+    {
+        <h3 style="margin-top:16px">Add a destination</h3>
+        <form method="post" asp-page-handler="AddRoute" class="form-grid">
+            <div class="field"><label for="r-ch">Channel</label>
+                <select id="r-ch" name="channel">
+                    <option value="webpush">Web Push (members' devices)</option>
+                    <option value="telegram">Telegram chat @(Model.Configured.Contains("telegram") ? "" : "(not connected)")</option>
+                    <option value="slack">Slack channel @(Model.Configured.Contains("slack") ? "" : "(not connected)")</option>
+                </select></div>
+            <div class="field"><label for="r-dest">Chat or channel ID</label><input id="r-dest" name="destination" type="text" placeholder="-1001234567890 or C012AB3CD" /></div>
+            <div class="field"><label for="r-label">Label (optional)</label><input id="r-label" name="label" type="text" placeholder="On-call group" /></div>
+            <div class="field"><label>&nbsp;</label><button class="btn primary" type="submit">Add</button></div>
+        </form>
+        <p class="muted small">Connect Telegram or Slack under <a href="/settings/notifications">Settings → Channels</a>. A Telegram group's chat ID is negative; add the bot to the group first.</p>
+
+        <h3 style="margin-top:16px">Reminders</h3>
+        <form method="post" asp-page-handler="Reminders" class="toolbar">
+            <label for="rep" style="margin:0">Repeat urgent alerts for unacknowledged incidents</label>
+            <select id="rep" name="repeatMinutes" style="width:auto">
+                @foreach (var m in new[] { 0, 15, 30, 60, 120, 240 })
+                {
+                    <option value="@m" selected="@(Model.Project.Incidents.RepeatAlertMinutes == m)">@(m == 0 ? "Never" : $"Every {Fmt.Interval(m * 60)}")</option>
+                }
+            </select>
+            <button class="btn small" type="submit">Save</button>
+        </form>
+        <p class="muted small">Acknowledging stops reminders; “Mute 1h” pauses them. Checks keep running either way.</p>
+    }
+</section>
+
 <div class="grid cards">
     @foreach (var (name, what) in new[] {
         ("Google Search Console", "Impressions, clicks and URL Inspection for priority pages."),

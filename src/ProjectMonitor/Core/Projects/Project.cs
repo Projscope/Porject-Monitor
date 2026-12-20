@@ -52,4 +52,6 @@ public sealed class IncidentPolicy
 {
     /// <summary>Consecutive failed checks (scheduled, re-check or manual) that open an incident.</summary>
     public int ConsecutiveFailures { get; set; } = 3;
+    /// <summary>An open, unacknowledged, unmuted incident alerts again every this many minutes. 0 turns reminders off.</summary>
+    public int RepeatAlertMinutes { get; set; } = 60;
 }

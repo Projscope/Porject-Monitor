@@ -1,8 +1,10 @@
-﻿using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using ProjectMonitor.Core.Data;
 using ProjectMonitor.Core.Incidents;
 using ProjectMonitor.Core.Notifications;
+using ProjectMonitor.Core.Notifications.Chat;
+using ProjectMonitor.Core.Notifications.WebPush;
 using ProjectMonitor.Core.Projects;
 using ProjectMonitor.Core.Scheduling;
 using ProjectMonitor.Core.Security;
@@ -36,10 +38,8 @@ public static class CoreRegistration
         services.AddScoped<ManualTriggerService>();
         services.AddScoped<IncidentService>();
         services.AddScoped<IncidentQuery>();
-        services.AddScoped<OutboxDispatcher>();
         services.AddScoped<SignInService>();
-        services.AddSingleton<NotificationRouting>();
-        services.AddSingleton<INotificationChannel, InboxChannel>();
+        services.AddNotifications(config);
 
         services.AddIdentityCore<AppUser>(o =>
             {
@@ -69,6 +69,38 @@ public static class CoreRegistration
                 o.ExpireTimeSpan = TimeSpan.FromDays(14);
             }));
         return services;
+    }
+
+    /// <summary>
+    /// Outbox delivery and the four channels. The HTTP clients for Telegram, Slack and Web Push have their
+    /// request logging removed: Telegram puts the bot token in the URL path and push endpoints are capability URLs.
+    /// </summary>
+    private static void AddNotifications(this IServiceCollection services, IConfiguration config)
+    {
+        services.Configure<AppOptions>(config.GetSection("App"));
+        services.Configure<ChannelOptions>(config.GetSection("Channels"));
+        services.AddSingleton<NotificationRouting>();
+        services.AddSingleton<OutboxDispatcher>();
+        services.AddScoped<ChannelConfig>();
+        services.AddScoped<ChatActions>();
+        services.AddScoped<TelegramConnector>();
+        services.AddScoped<SlackConnector>();
+        services.AddScoped<INotificationChannel, InboxChannel>();
+        services.AddScoped<INotificationChannel, WebPushChannel>();
+        services.AddScoped<INotificationChannel, TelegramChannel>();
+        services.AddScoped<INotificationChannel, SlackChannel>();
+
+        services.AddHttpClient(TelegramApi.HttpClientName, c => c.Timeout = Timeout.InfiniteTimeSpan).RemoveAllLoggers();
+        services.AddHttpClient(SlackApi.HttpClientName, c => c.Timeout = Timeout.InfiniteTimeSpan).RemoveAllLoggers();
+        services.AddHttpClient(WebPushChannel.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(15))
+            .ConfigurePrimaryHttpMessageHandler(sp =>
+            {
+                var insecure = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<ChannelOptions>>().Value.AllowInsecurePushEndpoints;
+                var handler = new SocketsHttpHandler { AllowAutoRedirect = false };
+                if (!insecure) handler.ConnectCallback = NetworkGuard.ConnectPublicOnlyAsync;
+                return handler;
+            })
+            .RemoveAllLoggers();
     }
 
     /// <summary>Registers a module's job handler; the worker resolves it from a DI scope per job.</summary>

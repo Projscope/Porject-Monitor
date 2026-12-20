@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using ProjectMonitor.Core;
 using ProjectMonitor.Core.Data;
+using ProjectMonitor.Core.Notifications;
+using ProjectMonitor.Core.Notifications.Chat;
 using ProjectMonitor.Core.Scheduling;
 using ProjectMonitor.Core.Security;
 using ProjectMonitor.Demo;
@@ -15,6 +17,8 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddProjectMonitorCore(builder.Configuration);
 builder.Services.AddPageMonitoring();
 builder.Services.AddHostedService<MonitoringWorker>();
+builder.Services.AddHostedService<TelegramListener>();
+builder.Services.AddHostedService<SlackListener>();
 
 builder.Services.AddScoped<DatabaseMigrator>();
 builder.Services.AddScoped<DemoSeeder>();
@@ -50,6 +54,7 @@ if (args.Length >= 1 && args[0] == "unlock")
 using (var scope = app.Services.CreateScope())
 {
     await scope.ServiceProvider.GetRequiredService<DatabaseMigrator>().MigrateAsync(CancellationToken.None);
+    await scope.ServiceProvider.GetRequiredService<ChannelConfig>().EnsureVapidAsync(CancellationToken.None);
     if (app.Configuration.GetValue<bool>("Demo:Seed"))
         await scope.ServiceProvider.GetRequiredService<DemoSeeder>().SeedAsync(CancellationToken.None);
 }

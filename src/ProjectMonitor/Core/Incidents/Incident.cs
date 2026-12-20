@@ -24,6 +24,13 @@ public sealed class Incident
     public string? AcknowledgedBy { get; set; }
     public DateTimeOffset? ResolvedAt { get; set; }
 
+    /// <summary>Repeat alerts are suppressed until this time ("Mute 1h"). Checks keep running.</summary>
+    public DateTimeOffset? MutedUntil { get; set; }
+    public string? MutedBy { get; set; }
+    /// <summary>When the last urgent alert (opening or reminder) was queued; reminders repeat from here.</summary>
+    public DateTimeOffset? LastAlertAt { get; set; }
+    public int ReminderCount { get; set; }
+
     public List<IncidentResource> Resources { get; set; } = [];
     public List<IncidentEvent> Events { get; set; } = [];
 

@@ -75,11 +75,17 @@ public sealed class TestApp : WebApplicationFactory<Program>
 {
     public string ConnectionString { get; }
     public FakeTimeProvider Clock { get; }
+    /// <summary>Every log line the app wrote, at all levels (console output stays at Warning).</summary>
+    public LogCapture Logs { get; } = new();
+    private readonly IReadOnlyDictionary<string, string?> _settings;
     private readonly string _keys = Path.Combine(Path.GetTempPath(), "pm-test-keys", Guid.NewGuid().ToString("N"));
 
-    public TestApp(string connectionString, FakeTimeProvider? clock = null)
+    public TestApp(string connectionString, FakeTimeProvider? clock = null, IReadOnlyDictionary<string, string?>? settings = null)
     {
         ConnectionString = connectionString;
+        _settings = settings ?? new Dictionary<string, string?>();
+        ClientOptions.BaseAddress = new Uri("https://localhost");   // the auth cookie is Secure
+        ClientOptions.AllowAutoRedirect = false;
         // Whole seconds: PostgreSQL keeps microseconds, so sub-microsecond ticks would not round-trip.
         Clock = clock ?? new FakeTimeProvider(DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
     }
@@ -92,11 +98,20 @@ public sealed class TestApp : WebApplicationFactory<Program>
         builder.UseSetting("Demo:Seed", "false");
         builder.UseSetting("Backup:RequirePreMigrationBackup", "false");
         builder.UseSetting("DataProtection:KeysPath", _keys);
-        builder.UseSetting("Logging:LogLevel:Default", "Warning");
+        builder.UseSetting("Logging:LogLevel:Default", "Debug");
+        builder.UseSetting("Logging:LogLevel:Microsoft.EntityFrameworkCore", "Warning");
+        builder.UseSetting("Logging:Console:LogLevel:Default", "Warning");
+        builder.UseSetting("Logging:Debug:LogLevel:Default", "None");
+        builder.UseSetting("Channels:ListenersEnabled", "false");
+        builder.UseSetting("Channels:AllowInsecurePushEndpoints", "true");
+        builder.UseSetting("App:PublicUrl", "https://pm.test");
+        foreach (var (key, value) in _settings) builder.UseSetting(key, value);
+        builder.ConfigureLogging(l => l.AddProvider(Logs));
         builder.ConfigureTestServices(s => s.AddSingleton<TimeProvider>(Clock));
     }
 
     public MonitoringWorker Worker => Services.GetServices<IHostedService>().OfType<MonitoringWorker>().Single();
+    public T Hosted<T>() where T : IHostedService => Services.GetServices<IHostedService>().OfType<T>().Single();
 
     public AsyncServiceScope Scope() => Services.CreateAsyncScope();
 

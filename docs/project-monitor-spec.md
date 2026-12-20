@@ -1,6 +1,8 @@
 # Project Monitor — implementation spec
 
 > **Revision 2 (2026-12-20).** Based on the original handoff prompt, kept unchanged in `handoff-extract/project-monitor-prompt.md`. This revision adds the owner's decisions: .NET 10 LTS, EF Core as the single data access and migration approach, an MCP endpoint for AI clients, and Web Push, Telegram and Slack notifications, with two-way Telegram and Slack. Changed or added text is marked **[Rev 2]**. Items not decided yet are listed under *Open decisions* at the end.
+>
+> **Implementation status (2026-12-20):** slice 1 (core monitoring loop) and slice 2 (notification channels: Web Push, two-way Telegram and Slack, routing, reminders; acceptance scenarios 11 and 12 automated with fake services) are built. The weekly digest content, `/api/v1`, `/mcp` and the remaining modules are not.
 
 Build a durable, self-hosted monitoring product for a developer responsible for multiple projects at home and in the office. Register a project once, discover its pages, monitor changes and latency, and surface evidence that helps its owner decide what to fix. Optimize the entire product for few technologies, few upgrades and low operating effort. These architecture decisions apply to the finished product.
 

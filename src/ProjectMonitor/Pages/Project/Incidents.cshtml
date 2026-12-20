@@ -92,6 +92,8 @@
                             "resource-added" => "Another page failed with the same cause",
                             "resource-recovered" => "A page recovered",
                             "resource-failed-again" => "A recovered page failed again",
+                            "muted" => $"Muted by {e.Actor} via {e.Channel}",
+                            "reminder" => "Reminder sent",
                             _ => e.Type }) @(e.Detail is null ? "" : "· " + e.Detail)</span></li>
                 }
             </ul>

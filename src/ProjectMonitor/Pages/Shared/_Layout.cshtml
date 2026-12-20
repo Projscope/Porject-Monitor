@@ -1,4 +1,4 @@
-﻿@inject ProjectMonitor.Web.ProjectContext Ctx
+@inject ProjectMonitor.Web.ProjectContext Ctx
 @{
     var current = Ctx.Current;
     var section = ViewData["Section"] as string ?? "";
@@ -13,6 +13,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>@(ViewData["Title"] is string t ? t + " · " : "")Project Monitor</title>
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#1b1e2b" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
 </head>
 <body>
 <div class="shell">
@@ -52,6 +55,7 @@
             }
             <div class="side-foot">
                 <a href="/inbox">Notifications</a>
+                <a href="/settings/notifications">Channels</a>
                 <a href="/settings/security">Security</a>
                 <form method="post" action="/account/logout" class="inline">@Html.AntiForgeryToken()<button type="submit">Sign out @User.Identity?.Name</button></form>
             </div>

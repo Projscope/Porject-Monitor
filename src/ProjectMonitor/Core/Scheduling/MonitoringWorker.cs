@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using ProjectMonitor.Core.Data;
+using ProjectMonitor.Core.Incidents;
 using ProjectMonitor.Core.Notifications;
 
 namespace ProjectMonitor.Core.Scheduling;
@@ -11,17 +12,21 @@ public sealed class WorkerOptions
     public TimeSpan PollInterval { get; set; } = TimeSpan.FromSeconds(2);
     public TimeSpan ProbeLease { get; set; } = TimeSpan.FromMinutes(2);
     public TimeSpan DiscoveryLease { get; set; } = TimeSpan.FromMinutes(30);
+    public TimeSpan DeliveryInterval { get; set; } = TimeSpan.FromSeconds(2);
+    public TimeSpan ReminderInterval { get; set; } = TimeSpan.FromSeconds(30);
     /// <summary>Set false in tests that drive jobs directly.</summary>
     public bool Enabled { get; set; } = true;
 }
 
 /// <summary>
 /// The one scheduling worker. Claims due jobs from PostgreSQL with expiring leases, checks module
-/// enablement, resolves one handler per job in its own DI scope, and delivers the notification outbox.
+/// enablement, resolves one handler per job in its own DI scope. A second loop in the same service delivers
+/// the notification outbox and queues incident reminders, so slow channels never delay checks.
 /// </summary>
 public sealed class MonitoringWorker(
     IServiceScopeFactory scopes,
     JobHandlerRegistry registry,
+    OutboxDispatcher dispatcher,
     WorkerSignal signal,
     TimeProvider clock,
     IOptions<WorkerOptions> options,
@@ -36,8 +41,8 @@ public sealed class MonitoringWorker(
         await Task.Yield();
         await RecoverLeasesAsync(stop);
 
+        var delivery = DeliveryLoopAsync(stop);
         var running = new List<Task>();
-        var nextOutbox = DateTimeOffset.MinValue;
         while (!stop.IsCancellationRequested)
         {
             try
@@ -47,12 +52,6 @@ public sealed class MonitoringWorker(
                 var claimed = free > 0 ? await ClaimAsync(free, stop) : [];
                 foreach (var (job, lease) in claimed)
                     running.Add(RunJobAsync(job, lease, stop));
-
-                if (clock.GetUtcNow() >= nextOutbox)
-                {
-                    await DeliverOutboxAsync(stop);
-                    nextOutbox = clock.GetUtcNow().AddSeconds(5);
-                }
 
                 if (claimed.Count < free || free == 0)
                     await signal.WaitAsync(_opt.PollInterval, stop);
@@ -65,7 +64,32 @@ public sealed class MonitoringWorker(
             }
         }
 
-        try { await Task.WhenAll(running); } catch { /* in-flight runs were cancelled; leases recover on restart */ }
+        try { await Task.WhenAll(running.Append(delivery)); } catch { /* in-flight runs were cancelled; leases recover on restart */ }
+    }
+
+    private async Task DeliveryLoopAsync(CancellationToken stop)
+    {
+        await Task.Yield();
+        var nextReminders = DateTimeOffset.MinValue;
+        while (!stop.IsCancellationRequested)
+        {
+            try
+            {
+                if (clock.GetUtcNow() >= nextReminders)
+                {
+                    await EnqueueRemindersAsync(stop);
+                    nextReminders = clock.GetUtcNow() + _opt.ReminderInterval;
+                }
+                await DeliverOutboxAsync(stop);
+                await Task.Delay(_opt.DeliveryInterval, stop);
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { break; }
+            catch (Exception ex)
+            {
+                log.LogError("Notification delivery loop failed ({Error}); retrying", ex.GetType().Name);
+                await Task.Delay(TimeSpan.FromSeconds(5), stop).ContinueWith(_ => { });
+            }
+        }
     }
 
     /// <summary>
@@ -88,6 +112,7 @@ public sealed class MonitoringWorker(
     {
         var claimed = await ClaimAsync(_opt.MaxConcurrency, ct);
         await Task.WhenAll(claimed.Select(c => RunJobAsync(c.Job, c.Lease, ct)));
+        await EnqueueRemindersAsync(ct);
         await DeliverOutboxAsync(ct);
         return claimed.Count;
     }
@@ -181,10 +206,12 @@ public sealed class MonitoringWorker(
         }
     }
 
-    private async Task DeliverOutboxAsync(CancellationToken ct)
+    internal Task<int> DeliverOutboxAsync(CancellationToken ct) => dispatcher.DeliverDueAsync(ct);
+
+    private async Task EnqueueRemindersAsync(CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
-        var dispatcher = scope.ServiceProvider.GetRequiredService<OutboxDispatcher>();
-        await dispatcher.DeliverDueAsync(ct);
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await scope.ServiceProvider.GetRequiredService<IncidentService>().EnqueueRemindersAsync(db, ct);
     }
 }

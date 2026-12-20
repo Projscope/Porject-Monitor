@@ -74,9 +74,20 @@ Copy the pre-migration dump out of the volume first: `docker compose cp app:/dat
 ## Security operations
 
 - **Locked out?** 3 failed sign-ins lock the account and the source IP for n × 5 min (n = lockout number, max 24 h). An administrator can unlock under *Security*. If nobody can sign in: `docker compose exec app ./ProjectMonitor unlock <user>`. IP lockouts live in memory and clear on restart.
-- **Data-protection keys** (cookie encryption) persist in `app-data:/data/keys`. Back them up with the volume; losing them signs everyone out.
+- **Data-protection keys** persist in `app-data:/data/keys`. They encrypt sign-in cookies **and the stored Telegram/Slack tokens and the Web Push private key**. Back them up with the volume. Losing them signs everyone out, and the channel tokens must be entered again. Web Push keys are then regenerated, so every device must turn push on again.
 - **Probes** only contact approved hosts, validate every resolved address and redirect hop, and refuse private/loopback/link-local addresses unless the project enables "private network".
 - **Logs** never contain passwords; audit rows record actor, IP, action and outcome.
+
+## Notification channels
+
+All optional; incidents always appear in the dashboard and the inbox. Set `APP_PUBLIC_URL` in `.env` to the address people use, because links in messages point there.
+
+- **Web Push.** No account is needed; the VAPID key pair is created on first start. Browsers allow push only on **HTTPS** (or `localhost`), so put a reverse proxy with a certificate (Caddy, Traefik, nginx) or a tunnel in front of the app. Each person turns it on per device under *Notifications*. On iPhone and iPad, add the dashboard to the home screen first (iOS 16.4 or later). Then route a project to *Web Push* under *Integrations*. Subscriptions the push service reports as expired (404/410) are deleted automatically.
+- **Telegram.** Create a bot with @BotFather (`/newbot`) and paste the token under *Settings → Channels*. To alert a group, add the bot to the group. Its chat ID is negative; one way to read it is to forward a group message to @RawDataBot. The app long-polls Telegram, so it needs **no public URL** and no webhook.
+- **Slack.** Create an app at api.slack.com. Enable *Socket Mode* (this creates an `xapp-` token with `connections:write`) and *Interactivity*, add the slash command `/status`, give the bot the `chat:write` scope, and install the app. Paste the bot token (`xoxb-`) and the app token under *Settings → Channels*, then invite the app to the channels you route alerts to (`/invite @app`). Socket Mode is outbound only.
+- **Who may press buttons.** Chat accounts must be linked to a Project Monitor user under *Settings → Channels*; messages from unlinked accounts are ignored and listed there for linking. Linked users can act only on projects they can see. Chat can do three things: acknowledge, mute for 1 h, and `/status` (answered privately only).
+- **Delivery.** Each channel retries on its own: 15 s, 30 s, 1 min … up to 1 h between tries, at most 12 tries. A down or rate-limited channel never delays the others. The *Last delivery* column under *Integrations* shows pending errors.
+- **Secrets.** Tokens are write-only in the UI, encrypted at rest, and never written to logs, audit rows or pages. To rotate one, paste the new token (this replaces the old one) or press *Disconnect*.
 
 ## Resource limits
 

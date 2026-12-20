@@ -1,0 +1,127 @@
+@page "/settings/notifications"
+@model ProjectMonitor.Pages.Settings.NotificationsModel
+@using ProjectMonitor.Core.Notifications
+@{
+    ViewData["Title"] = "Channels";
+    ChannelSettings? S(string c) => Model.Settings.GetValueOrDefault(c);
+    var now = DateTimeOffset.UtcNow;
+}
+<div class="page-head"><div><h1>Notification channels</h1>
+    <div class="sub">Every channel is optional. Without any, incidents still appear in the dashboard and the in-app inbox. Projects choose their destinations under <b>Integrations</b>.</div></div></div>
+@if (Model.Flash is not null) { <div class="alert ok" role="status">@Model.Flash</div> }
+@if (Model.Error is not null) { <div class="alert error" role="alert">@Model.Error</div> }
+@if (!Model.IsAdmin) { <div class="alert info">Only administrators can manage channels. You can enable push on your own devices under <a href="/inbox">Notifications</a>.</div> }
+else
+{
+    <div class="grid cards">
+        <section class="panel" aria-labelledby="h-push">
+            <h2 id="h-push">Web Push</h2>
+            <p class="muted small">Phone and desktop notifications from the installable dashboard. No account needed: the app signed its own key (VAPID) on first start.</p>
+            <span class="status ok">Ready</span>
+            <p class="small" style="margin-top:10px">Each person turns it on per device under <a href="/inbox">Notifications</a>. Browsers allow push only over HTTPS (or on <code>localhost</code>). On iPhone and iPad, add the dashboard to the home screen first.</p>
+        </section>
+
+        <section class="panel" aria-labelledby="h-tg">
+            <h2 id="h-tg">Telegram</h2>
+            @{ var tg = S(Channels.Telegram); }
+            @if (tg is { Enabled: true })
+            {
+                <span class="status ok">Connected as @tg.PublicInfo</span>
+                <p class="muted small">Listening for button presses and <code>/status</code> by long polling (outbound only).
+                    @if (tg.LastConnectedAt is { } at) { <text>Last contact @Fmt.Ago(at, now).</text> }
+                    @if (tg.LastError is { } err) { <span class="status warn">Last error: @err</span> }</p>
+                <form method="post" asp-page-handler="Remove" asp-route-channel="telegram" class="inline"><button class="btn small" type="submit">Disconnect</button></form>
+            }
+            else
+            {
+                <p class="muted small">Create a bot with <b>@@BotFather</b> (<code>/newbot</code>) and paste its token. Add the bot to a group, or message it directly.</p>
+                <form method="post" asp-page-handler="Telegram">
+                    <div class="field"><label for="tg-token">Bot token</label><input id="tg-token" name="botToken" type="password" autocomplete="off" required /></div>
+                    <button class="btn primary" type="submit">Connect</button>
+                </form>
+            }
+        </section>
+
+        <section class="panel" aria-labelledby="h-slack">
+            <h2 id="h-slack">Slack</h2>
+            @{ var sl = S(Channels.Slack); }
+            @if (sl is { Enabled: true })
+            {
+                <span class="status ok">Connected to @sl.PublicInfo</span>
+                <p class="muted small">Receiving button presses and <code>/status</code> over Socket Mode (outbound WebSocket).
+                    @if (sl.LastConnectedAt is { } at) { <text>Last connected @Fmt.Ago(at, now).</text> }
+                    @if (sl.LastError is { } err) { <span class="status warn">Last error: @err</span> }</p>
+                <form method="post" asp-page-handler="Remove" asp-route-channel="slack" class="inline"><button class="btn small" type="submit">Disconnect</button></form>
+            }
+            else
+            {
+                <p class="muted small">Create a Slack app, enable <b>Socket Mode</b> and <b>Interactivity</b>, add the <code>/status</code> command and the <code>chat:write</code> scope, install it, then paste both tokens.</p>
+                <form method="post" asp-page-handler="Slack">
+                    <div class="field"><label for="sl-bot">Bot token (xoxb-…)</label><input id="sl-bot" name="botToken" type="password" autocomplete="off" required /></div>
+                    <div class="field"><label for="sl-app">App-level token (xapp-…)</label><input id="sl-app" name="appToken" type="password" autocomplete="off" required /></div>
+                    <button class="btn primary" type="submit">Connect</button>
+                </form>
+            }
+        </section>
+    </div>
+
+    <div class="grid split" style="margin-top:16px;grid-template-columns:minmax(0,2fr) minmax(0,1fr)">
+        <section class="panel" aria-labelledby="h-links">
+            <h2 id="h-links">Who may act from chat</h2>
+            <p class="muted small">Buttons and <code>/status</code> work only for chat accounts linked to a Project Monitor user, and only for that user's projects. Messages from anyone else are ignored and recorded below.</p>
+            @if (Model.Links.Count == 0) { <p class="muted">No linked accounts yet.</p> }
+            else
+            {
+                <div class="table-wrap"><table class="data">
+                    <thead><tr><th>Channel</th><th>Chat account</th><th>User</th><th></th></tr></thead>
+                    <tbody>
+                    @foreach (var (l, userName) in Model.Links)
+                    {
+                        <tr><td>@Channels.Label(l.Channel)</td><td><code>@l.ExternalUserId</code> @l.DisplayName</td><td>@userName</td>
+                            <td><form method="post" asp-page-handler="Unlink" asp-route-channel="@l.Channel" asp-route-externalId="@l.ExternalUserId" class="inline"><button class="btn small" type="submit">Remove</button></form></td></tr>
+                    }
+                    </tbody>
+                </table></div>
+            }
+            @if (Model.Unlinked.Count > 0)
+            {
+                <h3 style="margin-top:16px">Recent messages from unlinked accounts</h3>
+                @foreach (var u in Model.Unlinked)
+                {
+                    <form method="post" asp-page-handler="Link" class="toolbar" style="border-top:1px solid var(--border);padding:8px 0">
+                        <input type="hidden" name="channel" value="@u.Channel" /><input type="hidden" name="externalId" value="@u.ExternalId" /><input type="hidden" name="displayName" value="@u.Name" />
+                        <span>@Channels.Label(u.Channel) <code>@u.ExternalId</code> @u.Name <span class="muted small">@Fmt.Ago(u.At, now)</span></span>
+                        <label class="sr-only" for="u-@u.ExternalId">User</label>
+                        <select id="u-@u.ExternalId" name="userId" style="width:auto">@foreach (var usr in Model.Users) { <option value="@usr.Id">@usr.UserName</option> }</select>
+                        <button class="btn small" type="submit">Link</button>
+                    </form>
+                }
+            }
+            <h3 style="margin-top:16px">Link an account</h3>
+            <form method="post" asp-page-handler="Link" class="form-grid">
+                <div class="field"><label for="l-ch">Channel</label><select id="l-ch" name="channel"><option value="telegram">Telegram</option><option value="slack">Slack</option></select></div>
+                <div class="field"><label for="l-id">Chat user ID</label><input id="l-id" name="externalId" type="text" required placeholder="123456789 or U012AB3CD" /></div>
+                <div class="field"><label for="l-user">Project Monitor user</label><select id="l-user" name="userId">@foreach (var usr in Model.Users) { <option value="@usr.Id">@usr.UserName</option> }</select></div>
+                <div class="field"><label>&nbsp;</label><button class="btn" type="submit">Link</button></div>
+            </form>
+            <p class="muted small">Tip: send the bot any message (or run <code>/status</code> in Slack); the attempt appears above with the ID filled in.</p>
+        </section>
+
+        <section class="panel" aria-labelledby="h-sec">
+            <h2 id="h-sec">Security alerts</h2>
+            <p class="muted small">Sign-in lockouts always reach administrators in the inbox. Add destinations to also get them by push or chat.</p>
+            @foreach (var r in Model.SecurityRoutes)
+            {
+                <div class="toolbar" style="justify-content:space-between;border-top:1px solid var(--border);padding:8px 0">
+                    <span>@Channels.Label(r.Channel) <code>@(r.Destination == NotificationRoute.Members ? "administrators' devices" : r.Destination)</code></span>
+                    <form method="post" asp-page-handler="RemoveRoute" asp-route-id="@r.Id" class="inline"><button class="btn small" type="submit">Remove</button></form>
+                </div>
+            }
+            <form method="post" asp-page-handler="AddSecurityRoute" style="margin-top:10px">
+                <div class="field"><label for="s-ch">Channel</label><select id="s-ch" name="channel"><option value="webpush">Web Push (administrators)</option><option value="telegram">Telegram chat</option><option value="slack">Slack channel</option></select></div>
+                <div class="field"><label for="s-dest">Chat or channel ID</label><input id="s-dest" name="destination" type="text" placeholder="not needed for Web Push" /></div>
+                <button class="btn" type="submit">Add</button>
+            </form>
+        </section>
+    </div>
+}

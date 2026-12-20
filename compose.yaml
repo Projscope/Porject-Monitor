@@ -15,6 +15,9 @@ services:
       ConnectionStrings__Monitor: "Host=postgres;Database=projectmonitor;Username=projectmonitor;Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}"
       Probe__Id: "${PROBE_ID:-app@compose}"
       Demo__Seed: "${DEMO_SEED:-false}"
+      # Links in push and chat messages point here. Use the HTTPS address you open the dashboard at.
+      App__PublicUrl: "${APP_PUBLIC_URL:-http://localhost:8080}"
+      Channels__WebPushSubject: "${WEBPUSH_SUBJECT:-}"
     ports:
       - "${APP_PORT:-8080}:8080"
     volumes:

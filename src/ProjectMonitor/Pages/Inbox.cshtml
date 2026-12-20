@@ -1,8 +1,35 @@
 @page "/inbox"
 @model ProjectMonitor.Pages.InboxModel
 @{ ViewData["Title"] = "Notifications"; var now = DateTimeOffset.UtcNow; }
-<div class="page-head"><div><h1>Notifications</h1><div class="sub">Delivered through the in-app inbox. Web Push, Telegram and Slack arrive in the next release.</div></div></div>
+<div class="page-head"><div><h1>Notifications</h1><div class="sub">The in-app inbox keeps every opening, recovery and lockout. Push, Telegram and Slack destinations are set per project under Integrations.</div></div></div>
+@if (Model.Flash is not null) { <div class="alert ok" role="status">@Model.Flash</div> }
+
+<section class="panel" aria-labelledby="h-devices" style="margin-bottom:16px">
+    <h2 id="h-devices">Push on your devices</h2>
+    <p class="muted small">Alerts for projects you can see arrive as phone or desktop notifications once a project routes urgent alerts to Web Push. On iPhone and iPad, first add this dashboard to the home screen (Share → Add to Home Screen) and open it from there.</p>
+    <div class="toolbar" id="push-controls" data-vapid="@Model.VapidPublicKey">
+        <button class="btn primary" type="button" id="push-enable" hidden>Turn on push on this device</button>
+        <span class="muted small" id="push-state" role="status">Checking this browser…</span>
+    </div>
+    @Html.AntiForgeryToken()
+    @if (Model.Devices.Count > 0)
+    {
+        <div class="table-wrap" style="margin-top:12px"><table class="data">
+            <thead><tr><th>Device</th><th class="hide-sm">Added</th><th>Last delivery</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var d in Model.Devices)
+            {
+                <tr><td>@(d.DeviceLabel ?? "Browser")</td><td class="hide-sm">@Fmt.Ago(d.CreatedAt, now)</td><td>@Fmt.Ago(d.LastSuccessAt, now)</td>
+                    <td><form method="post" asp-page-handler="RemoveDevice" asp-route-id="@d.Id" class="inline"><button class="btn small" type="submit">Remove</button></form></td></tr>
+            }
+            </tbody>
+        </table></div>
+        <form method="post" asp-page-handler="TestPush" style="margin-top:10px"><button class="btn small" type="submit">Send a test push</button></form>
+    }
+</section>
+
 <section class="panel">
+    <h2>Inbox</h2>
     @if (Model.Messages.Count == 0) { <div class="empty"><b>No notifications yet</b>Incident openings, recoveries and sign-in lockouts appear here.</div> }
     else
     {
@@ -11,11 +38,10 @@
             <tbody>
             @foreach (var m in Model.Messages)
             {
-                var slug = Model.ProjectNames.ContainsKey(m.ProjectId) ? null : "";
                 <tr>
                     <td class="nowrap" title="@m.CreatedAt.UtcDateTime.ToString("u")">@Fmt.Ago(m.CreatedAt, now)</td>
                     <td>@(Model.ProjectNames.TryGetValue(m.ProjectId, out var n) ? n : "System")</td>
-                    <td><b>@m.Title</b><div class="muted small">@m.Body</div></td>
+                    <td>@if (m.Link is not null) { <a href="@m.Link"><b>@m.Title</b></a> } else { <b>@m.Title</b> }<div class="muted small">@m.Body</div></td>
                     <td class="hide-sm">@(m.Urgent ? "Urgent" : "Info")</td>
                 </tr>
             }
@@ -23,3 +49,7 @@
         </table></div>
     }
 </section>
+
+@section Scripts {
+<script src="~/js/push.js" asp-append-version="true"></script>
+}

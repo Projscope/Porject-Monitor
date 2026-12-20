@@ -37,6 +37,18 @@ public sealed class ProjectAccess(AppDbContext db, UserManager<AppUser> users)
         return await query.OrderBy(p => p.IsDemo).ThenBy(p => p.Name).ToListAsync(ct);
     }
 
+    /// <summary>Projects a specific user may see (chat commands, where there is no ClaimsPrincipal).</summary>
+    public async Task<List<Project>> ProjectsForUserAsync(AppUser user, CancellationToken ct)
+    {
+        var query = db.Projects.AsNoTracking();
+        if (!user.IsAdministrator)
+            query = query.Where(p => db.Set<ProjectMember>().Any(m => m.ProjectId == p.Id && m.UserId == user.Id));
+        return await query.OrderBy(p => p.IsDemo).ThenBy(p => p.Name).ToListAsync(ct);
+    }
+
+    public async Task<bool> CanAccessAsync(AppUser user, Guid projectId, CancellationToken ct)
+        => user.IsAdministrator || await db.Set<ProjectMember>().AnyAsync(m => m.ProjectId == projectId && m.UserId == user.Id, ct);
+
     /// <summary>Returns the project only if the user may access it; callers return 404 otherwise.</summary>
     public async Task<Project?> FindAsync(ClaimsPrincipal principal, string slug, CancellationToken ct, bool track = false)
     {
