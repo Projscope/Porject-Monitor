@@ -1,6 +1,9 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
+using System.Net;
+using Microsoft.AspNetCore.HttpOverrides;
+using ProjectMonitor.Api;
 using ProjectMonitor.Core;
 using ProjectMonitor.Core.Data;
 using ProjectMonitor.Core.Notifications;
@@ -13,8 +16,21 @@ using ProjectMonitor.Web;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// One process: Razor Pages, the (later) /api/v1 and /mcp endpoints, and the single MonitoringWorker.
+// One process: Razor Pages, /api/v1 and /mcp for AI clients, the single MonitoringWorker and the chat listeners.
 builder.Services.AddProjectMonitorCore(builder.Configuration);
+builder.Services.AddAiAccess(builder.Configuration);
+
+// Behind a reverse proxy, client IPs (used by the lockouts and the audit log) come from X-Forwarded-For, but only
+// when the request arrives from a proxy listed in ReverseProxy:KnownProxies.
+var knownProxies = (builder.Configuration.GetSection("ReverseProxy:KnownProxies").Get<string[]>() ?? [])
+    .Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()).ToArray();
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    o.KnownProxies.Clear();
+    o.KnownIPNetworks.Clear();
+    foreach (var proxy in knownProxies) o.KnownProxies.Add(IPAddress.Parse(proxy));
+});
 builder.Services.AddPageMonitoring();
 builder.Services.AddHostedService<MonitoringWorker>();
 builder.Services.AddHostedService<TelegramListener>();
@@ -62,12 +78,15 @@ using (var scope = app.Services.CreateScope())
 if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/Error");
 
+if (knownProxies.Length > 0) app.UseForwardedHeaders();
 app.UseStaticFiles();
 app.UseRouting();
 app.UseAuthentication();
 app.UseMiddleware<SetupRedirectMiddleware>();
 app.UseAuthorization();
+app.UseRateLimiter();   // after authorization, so AI requests are limited per token
 app.MapRazorPages();
+app.MapAiAccess();
 app.MapProjectMonitorEndpoints();
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 

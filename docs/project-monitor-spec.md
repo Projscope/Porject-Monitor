@@ -2,7 +2,12 @@
 
 > **Revision 2 (2026-12-20).** Based on the original handoff prompt, kept unchanged in `handoff-extract/project-monitor-prompt.md`. This revision adds the owner's decisions: .NET 10 LTS, EF Core as the single data access and migration approach, an MCP endpoint for AI clients, and Web Push, Telegram and Slack notifications, with two-way Telegram and Slack. Changed or added text is marked **[Rev 2]**. Items not decided yet are listed under *Open decisions* at the end.
 >
-> **Implementation status (2026-12-20):** slice 1 (core monitoring loop) and slice 2 (notification channels: Web Push, two-way Telegram and Slack, routing, reminders; acceptance scenarios 11 and 12 automated with fake services) are built. The weekly digest content, `/api/v1`, `/mcp` and the remaining modules are not.
+> **Implementation status (2026-12-20):** built so far:
+> - **Slice 1:** the core monitoring loop.
+> - **Slice 2:** notification channels: Web Push, two-way Telegram and Slack, routing and reminders. Acceptance scenarios 11 and 12 are automated with fake services.
+> - **Slice 3:** AI access: `/api/v1` with OpenAPI, `/mcp` (stateless Streamable HTTP), scoped tokens, the lockout and rate limits (see `docs/ai-access.md`).
+>
+> Not built yet: weekly digest content, search metrics, exposure data, and the remaining modules. Until those modules exist, `get_search_metrics` and `get_exposure_summary` return `available: false` with a reason.
 
 Build a durable, self-hosted monitoring product for a developer responsible for multiple projects at home and in the office. Register a project once, discover its pages, monitor changes and latency, and surface evidence that helps its owner decide what to fix. Optimize the entire product for few technologies, few upgrades and low operating effort. These architecture decisions apply to the finished product.
 
@@ -229,7 +234,7 @@ Expose a Model Context Protocol server at `/mcp`, so MCP-capable AI clients can 
 - **When it locks:** failures are counted per client IP address. The 3rd consecutive failure within the counting window (default 15 minutes) locks that IP out.
 - **How long it lasts:** the lockout lasts `n × BaseLockout`, where `n` is the lockout number for that IP and `BaseLockout` defaults to 5 minutes. The first lockout is 5 minutes, the second 10, the third 15, and so on, up to `MaxLockout` (default 24 hours). All three values are configurable under `AiAccess:Lockout`.
 - **Response while locked:** the server sends `429 Too Many Requests` with `Retry-After` and does no token lookup or hashing.
-- **Disconnect:** when an IP is locked, its open MCP sessions are terminated. Streaming responses are aborted and session IDs are invalidated. Revoking a token or reaching its expiry also terminates its sessions.
+- **Disconnect:** `/mcp` runs in stateless mode, so there are no long-lived sessions to keep open. The 2026-07-28 MCP protocol revision removed sessions from Streamable HTTP. Every request is authenticated on its own. A locked IP, a revoked token or an expired token is therefore refused on its next request; tool calls are short reads.
 - **Reset:** a successful authentication resets the failure count for that IP. The lockout number `n` resets after 24 hours without failures.
 - **Why per IP, not per token:** the token ID is not secret. Locking by token ID would let anyone who saw it lock out the legitimate client.
 - **Client IP behind a proxy:** when a reverse proxy is used, the client IP comes from forwarded headers trusted only from the configured proxy address.

@@ -93,29 +93,9 @@ public sealed class SignInService(
         return new(SignInOutcome.Failed);
     }
 
-    private async Task NotifyLockoutAsync(string subject, TimeSpan duration, DateTimeOffset now, CancellationToken ct)
-    {
-        // Each lockout is its own event, written once in this request's save; the event id keeps two lockouts
-        // of the same subject within one second (possible after an unlock) from colliding.
-        var eventId = Guid.CreateVersion7();
-        foreach (var (channel, destination) in await routing.DestinationsAsync(db, null, "lockout", ct))
-        {
-            db.Outbox.Add(new OutboxMessage
-            {
-                DedupKey = $"lockout:{eventId}:{channel}:{destination}",
-                Channel = channel,
-                Destination = destination,
-                ProjectId = Guid.Empty,
-                Kind = "lockout",
-                Urgent = true,
-                Title = "Sign-in lockout",
-                Body = $"Repeated failed sign-ins locked {subject} for {duration.TotalMinutes:0} minutes.",
-                Link = "/settings/security",
-                CreatedAt = now,
-                NextAttemptAt = now,
-            });
-        }
-    }
+    private Task NotifyLockoutAsync(string subject, TimeSpan duration, DateTimeOffset now, CancellationToken ct) =>
+        AiAccess.LockoutAlerts.EnqueueAsync(db, routing, "Sign-in lockout",
+            $"Repeated failed sign-ins locked {subject} for {duration.TotalMinutes:0} minutes.", "/settings/security", now, ct);
 
     /// <summary>Clears an account lockout (Settings → Security, or the CLI unlock command).</summary>
     public static async Task<bool> UnlockAccountAsync(UserManager<AppUser> users, string userName)

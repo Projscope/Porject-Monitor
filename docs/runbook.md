@@ -89,6 +89,15 @@ All optional; incidents always appear in the dashboard and the inbox. Set `APP_P
 - **Delivery.** Each channel retries on its own: 15 s, 30 s, 1 min … up to 1 h between tries, at most 12 tries. A down or rate-limited channel never delays the others. The *Last delivery* column under *Integrations* shows pending errors.
 - **Secrets.** Tokens are write-only in the UI, encrypted at rest, and never written to logs, audit rows or pages. To rotate one, paste the new token (this replaces the old one) or press *Disconnect*.
 
+## AI access
+
+Tokens are created under *Settings → AI access*. Each token is shown once, and only its SHA-256 hash is stored. You can rotate a token (it keeps its ID but gets a new secret) or revoke it there. Connection steps are in [ai-access.md](ai-access.md).
+
+- **Locked out?** Three invalid tokens from one IP block that address for n × 5 min (at most 24 h); the response is 429 with `Retry-After`. Locked addresses are listed under *Settings → AI access* with an *Unlock* button. Requests without any token never count. The counters live in memory, so they also clear on restart.
+- **Rate limit:** 60 requests per minute per token (`AI_REQUESTS_PER_MINUTE`).
+- **Behind a reverse proxy,** set `REVERSE_PROXY_IP` to the proxy's address. Without it, every request seems to come from the proxy, so one bad client would lock out everyone. `X-Forwarded-For` is trusted only from that address.
+- **Audit:** every call records the token ID, client IP, project, operation, outcome and transport (`api` or `mcp`). Failed authentications record the reason; the 401 response itself never says why.
+
 ## Resource limits
 
 Compose limits the app to 1 CPU / 512 MB and PostgreSQL to 1 CPU / 1 GB. A project with 25 pages at 5-minute intervals writes about 7,200 observations per day (≈ 870,000 over the 120-day comparable window), which PostgreSQL handles comfortably at these limits.

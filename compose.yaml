@@ -18,6 +18,10 @@ services:
       # Links in push and chat messages point here. Use the HTTPS address you open the dashboard at.
       App__PublicUrl: "${APP_PUBLIC_URL:-http://localhost:8080}"
       Channels__WebPushSubject: "${WEBPUSH_SUBJECT:-}"
+      # AI access (/api/v1 and /mcp): requests per minute per token. Behind a reverse proxy, set its address
+      # so lockouts and the audit log see real client IPs.
+      AiAccess__RequestsPerMinute: "${AI_REQUESTS_PER_MINUTE:-60}"
+      ReverseProxy__KnownProxies__0: "${REVERSE_PROXY_IP:-}"
     ports:
       - "${APP_PORT:-8080}:8080"
     volumes:

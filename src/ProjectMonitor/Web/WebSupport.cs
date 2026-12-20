@@ -21,7 +21,8 @@ public sealed class SetupRedirectMiddleware(RequestDelegate next)
             _hasUsers = await users.Users.AnyAsync();
             var path = ctx.Request.Path;
             if (!_hasUsers && !path.StartsWithSegments("/setup") && !path.StartsWithSegments("/css")
-                && !path.StartsWithSegments("/js") && !path.StartsWithSegments("/healthz") && !path.StartsWithSegments("/favicon.ico"))
+                && !path.StartsWithSegments("/js") && !path.StartsWithSegments("/healthz")
+                && !path.StartsWithSegments("/api") && !path.StartsWithSegments("/mcp") && !path.StartsWithSegments("/favicon.ico"))
             {
                 ctx.Response.Redirect("/setup");
                 return;

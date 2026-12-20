@@ -1,0 +1,106 @@
+@page "/settings/ai-access"
+@model ProjectMonitor.Pages.Settings.AiAccessModel
+@using ProjectMonitor.Core.AiAccess
+@{
+    ViewData["Title"] = "AI access";
+    var now = DateTimeOffset.UtcNow;
+    var shown = Model.NewToken ?? "pm_…";
+}
+<div class="page-head"><div><h1>AI access</h1>
+    <div class="sub">Let AI clients read your monitoring data through the <a href="/api/v1/openapi.json">/api/v1</a> API or the <code>/mcp</code> MCP server. Tokens are read-only, limited to the projects and scopes you pick, and expire.</div></div></div>
+@if (Model.Flash is not null) { <div class="alert ok" role="status">@Model.Flash</div> }
+@if (Model.Error is not null) { <div class="alert error" role="alert">@Model.Error</div> }
+@if (!Model.IsAdmin) { <div class="alert info">Only administrators can manage AI access.</div> }
+else
+{
+    @if (Model.NewToken is not null)
+    {
+        <section class="panel" aria-labelledby="h-new" style="margin-bottom:16px;border-color:var(--indigo-2)">
+            <h2 id="h-new">Token for “@Model.NewTokenName”</h2>
+            <p><b>Copy it now. It is shown only once</b> and only a hash is stored. Put it in your AI client's secret settings, never in a URL or a prompt.</p>
+            <label for="new-token">Token</label>
+            <input id="new-token" type="text" readonly value="@Model.NewToken" autocomplete="off" spellcheck="false" style="font-family:ui-monospace,monospace" />
+        </section>
+    }
+
+    <div class="grid split" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr)">
+        <section class="panel" aria-labelledby="h-tokens">
+            <h2 id="h-tokens">Tokens</h2>
+            @if (Model.Tokens.Count == 0) { <div class="empty"><b>No tokens yet</b>Create one for each AI client, so you can revoke them separately.</div> }
+            else
+            {
+                <div class="table-wrap"><table class="data">
+                    <thead><tr><th>Name</th><th>Projects and scopes</th><th class="hide-sm">Expires</th><th>Last used</th><th></th></tr></thead>
+                    <tbody>
+                    @foreach (var t in Model.Tokens)
+                    {
+                        var status = Model.Status(t);
+                        <tr>
+                            <td><b>@t.Name</b> <code class="small">pm_@(t.TokenId)_…</code>
+                                @if (t.Client is not null) { <div class="muted small">@t.Client</div> }
+                                <div class="status @(status switch { "active" => "ok", "expiring" => "warn", _ => "neutral" }) small">@status</div></td>
+                            <td class="small">@Model.ProjectNames(t)<div class="muted">@string.Join(", ", t.Scopes)</div></td>
+                            <td class="hide-sm small nowrap">@(t.RevokedAt is { } r ? "revoked " + Fmt.Ago(r, now) : Fmt.In(t.ExpiresAt, now))</td>
+                            <td class="small">@(t.LastUsedAt is null ? "never" : $"{Fmt.Ago(t.LastUsedAt, now)} via {t.LastUsedTransport}")
+                                @if (t.LastUsedIp is not null) { <div class="muted">@t.LastUsedIp</div> }</td>
+                            <td class="nowrap">@if (status is "active" or "expiring")
+                            {
+                                <form method="post" asp-page-handler="Rotate" asp-route-id="@t.Id" class="inline"><button class="btn small" type="submit" title="Issue a new secret; the old one stops working">Rotate</button></form>
+                                <form method="post" asp-page-handler="Revoke" asp-route-id="@t.Id" class="inline"><button class="btn small" type="submit">Revoke</button></form>
+                            }</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table></div>
+            }
+
+            <h3 style="margin-top:18px">New token</h3>
+            <form method="post" asp-page-handler="Create">
+                <div class="form-grid">
+                    <div class="field"><label for="t-name">Name</label><input id="t-name" asp-for="Name" type="text" required maxlength="100" placeholder="Claude Code on laptop" /></div>
+                    <div class="field"><label for="t-client">AI client (optional)</label><input id="t-client" asp-for="Client" type="text" maxlength="100" placeholder="Claude Code" /></div>
+                    <div class="field"><label for="t-days">Expires after</label>
+                        <select id="t-days" asp-for="ValidDays">@foreach (var d in AiTokenService.ValidityChoices) { <option value="@d">@d days</option> }</select></div>
+                </div>
+                <fieldset class="field"><legend><b>Projects</b></legend>
+                    @foreach (var p in Model.Projects)
+                    {
+                        <label class="check"><input type="checkbox" name="ProjectIds" value="@p.Id" checked="@Model.ProjectIds.Contains(p.Id)" /> @p.Name</label>
+                    }
+                </fieldset>
+                <fieldset class="field"><legend><b>Scopes</b> (all read-only)</legend>
+                    @foreach (var s in AiScopes.All)
+                    {
+                        <label class="check"><input type="checkbox" name="Scopes" value="@s" checked="@Model.Scopes.Contains(s)" /> <code>@s</code> · @AiScopes.Describe(s)</label>
+                    }
+                </fieldset>
+                <button class="btn primary" type="submit">Create token</button>
+            </form>
+        </section>
+
+        <div class="stack">
+            <section class="panel" aria-labelledby="h-connect">
+                <h2 id="h-connect">Connect a client</h2>
+                <p class="small"><b>Claude Code</b> (MCP over HTTP with a bearer header):</p>
+                <pre class="small" style="white-space:pre-wrap;word-break:break-all"><code>claude mcp add --transport http project-monitor @(Model.PublicUrl)/mcp --header "Authorization: Bearer @shown"</code></pre>
+                <p class="small">Other MCP clients that accept a custom <code>Authorization</code> header for a Streamable HTTP server work the same way. Clients that only offer OAuth for remote servers can't connect yet.</p>
+                <p class="small"><b>HTTP / OpenAPI</b>:</p>
+                <pre class="small" style="white-space:pre-wrap;word-break:break-all"><code>curl -H "Authorization: Bearer @shown" @(Model.PublicUrl)/api/v1/projects</code></pre>
+                <p class="muted small">Hosted AI services need an HTTPS address they can reach. Local clients can use your LAN or a VPN. Each token is limited to 60 requests per minute.</p>
+            </section>
+
+            <section class="panel" aria-labelledby="h-locked">
+                <h2 id="h-locked">Locked addresses</h2>
+                <p class="muted small">Three invalid tokens from one address lock it for 5 min, then 10, 15… up to 24 h.</p>
+                @if (Model.Locked.Count == 0) { <p class="small">None.</p> }
+                @foreach (var l in Model.Locked)
+                {
+                    <div class="toolbar" style="justify-content:space-between;border-top:1px solid var(--border);padding:8px 0">
+                        <span><code>@l.Key</code> <span class="muted small">until @l.LockedUntil.UtcDateTime.ToString("HH:mm") UTC · lockout @l.LockoutNumber</span></span>
+                        <form method="post" asp-page-handler="Unlock" asp-route-ip="@l.Key" class="inline"><button class="btn small" type="submit">Unlock</button></form>
+                    </div>
+                }
+            </section>
+        </div>
+    </div>
+}
