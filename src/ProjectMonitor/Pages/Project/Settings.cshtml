@@ -1,0 +1,61 @@
+@page "/p/{slug}/settings"
+@model ProjectMonitor.Pages.Project.SettingsModel
+@{ ViewData["Title"] = "Settings · " + Model.Project.Name; var ro = Model.Project.IsDemo; }
+<div class="page-head">
+    <div>
+        <div class="crumbs">Projects / <b>@Model.Project.Name</b></div>
+        <h1>Settings</h1>
+        <div class="sub">@Model.Project.BaseUrl · @Model.Project.Environment@(Model.Project.AllowPrivateAddresses ? " · private addresses allowed" : "")</div>
+    </div>
+</div>
+@if (Model.Flash is not null) { <div class="alert ok" role="status">@Model.Flash</div> }
+@if (Model.Error is not null) { <div class="alert error" role="alert">@Model.Error</div> }
+
+<div class="grid split">
+    <section class="panel">
+        <h2>Checks and discovery</h2>
+        <form method="post">
+            <fieldset disabled="@ro" style="border:0;padding:0;margin:0">
+            <h3>Check interval by page priority (minutes)</h3>
+            <div class="form-grid">
+                <div class="field"><label asp-for="CriticalMinutes">Critical</label><input asp-for="CriticalMinutes" type="number" min="1" max="1440" /></div>
+                <div class="field"><label asp-for="NormalMinutes">Normal</label><input asp-for="NormalMinutes" type="number" min="1" max="1440" /></div>
+                <div class="field"><label asp-for="LowMinutes">Low</label><input asp-for="LowMinutes" type="number" min="1" max="1440" /></div>
+            </div>
+            <div class="form-grid">
+                <div class="field"><label asp-for="TimeoutSeconds">Timeout (seconds)</label><input asp-for="TimeoutSeconds" type="number" min="1" /></div>
+                <div class="field"><label asp-for="RecheckSeconds">Re-check after a failure (seconds)</label><input asp-for="RecheckSeconds" type="number" min="5" /></div>
+                <div class="field"><label asp-for="MaxRequestsPerMinute">Request-rate limit (per minute)</label><input asp-for="MaxRequestsPerMinute" type="number" min="1" />
+                    <div class="help">The current schedule needs about @Model.CurrentLoad.ToString("0.#") requests/min.</div></div>
+            </div>
+            <h3>Incidents</h3>
+            <div class="field" style="max-width:260px"><label asp-for="ConsecutiveFailures">Consecutive failed checks that open an incident</label><input asp-for="ConsecutiveFailures" type="number" min="1" max="20" /></div>
+            <h3>Discovery limits</h3>
+            <div class="form-grid">
+                <div class="field"><label asp-for="MaxDepth">Crawl depth</label><input asp-for="MaxDepth" type="number" min="0" max="10" /></div>
+                <div class="field"><label asp-for="MaxPages">Maximum pages</label><input asp-for="MaxPages" type="number" min="1" max="5000" /></div>
+            </div>
+            <div class="field"><label asp-for="ApprovedHosts">Approved hosts (besides the base URL's host)</label><input asp-for="ApprovedHosts" type="text" /></div>
+            <div class="field" style="max-width:260px"><label asp-for="TimeZone">Display time zone</label><input asp-for="TimeZone" type="text" /></div>
+            <button class="btn primary" type="submit">Save settings</button>
+            </fieldset>
+        </form>
+    </section>
+    <section class="panel">
+        <h2>Modules</h2>
+        <p class="muted small">Disabling stops future work for this project only and keeps history. Re-enabling resumes from new due times.</p>
+        @foreach (var (module, enabled) in Model.ModuleStates)
+        {
+            <div class="toolbar" style="justify-content:space-between;border-top:1px solid var(--border);padding:10px 0">
+                <div><b>@module</b><div class="small"><span class="status @(enabled ? "ok" : "neutral")">@(enabled ? "Enabled" : "Disabled")</span></div></div>
+                @if (!ro)
+                {
+                    <form method="post" asp-page-handler="Module" asp-route-module="@module" asp-route-enable="@(!enabled)" class="inline">
+                        <button class="btn small" type="submit">@(enabled ? "Disable" : "Enable")</button>
+                    </form>
+                }
+            </div>
+        }
+        <p class="muted small">More modules (DNS and TLS, page integrity, jobs and deployments, search visibility, dependency health, credential exposure) arrive in later releases.</p>
+    </section>
+</div>

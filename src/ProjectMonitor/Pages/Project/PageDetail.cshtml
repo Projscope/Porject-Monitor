@@ -1,0 +1,124 @@
+@page "/p/{slug}/pages/{pageId:guid}"
+@model ProjectMonitor.Pages.Project.PageDetailModel
+@{
+    ViewData["Title"] = UrlTools.Path(Model.Item.Url) + " · " + Model.Project.Name;
+    var s = Model.Summary;
+    var r = Model.Row;
+    var (css, label) = Fmt.Outcome(Model.Item.LastOutcome, Model.Item.LastStatusCode);
+}
+<div class="page-head">
+    <div>
+        <div class="crumbs">Projects / @Model.Project.Name / <a href="/p/@Model.Project.Slug/pages?days=@Model.Range">Pages</a> / <b>@UrlTools.Path(Model.Item.Url)</b></div>
+        <h1 style="word-break:break-all">@UrlTools.Path(Model.Item.Url)</h1>
+        <div class="sub"><a href="@Model.Item.Url" rel="noreferrer noopener" target="_blank">@Model.Item.Url</a> · @Model.Item.Priority · @(Model.EffectiveInterval == 0 ? "not scheduled" : "every " + Fmt.Interval(Model.EffectiveInterval)) ·found via @Model.Item.Origin.ToString().ToLowerInvariant()</div>
+    </div>
+    <nav class="seg" aria-label="Range">
+        @foreach (var d in Periods.QuickRanges)
+        {
+            <a href="?days=@d" aria-current="@(d == Model.Range ? "true" : null)">@d days</a>
+        }
+    </nav>
+</div>
+@if (Model.Flash is not null) { <div class="alert info" role="status">@Model.Flash</div> }
+@if (Model.Item.MissingFromDiscovery) { <div class="alert info">The last discovery run did not find this page. Its history is kept; archive it if it is gone for good.</div> }
+
+<div class="grid split" style="margin-bottom:16px">
+    <section class="panel">
+        <div class="metrics" style="margin-bottom:10px">
+            <div class="metric"><div class="k">Status</div><div class="v"><span class="status @css">@label</span></div></div>
+            <div class="metric"><div class="k">Median</div><div class="v">@Fmt.Ms(r?.Current.MedianMs)</div></div>
+            <div class="metric"><div class="k">p95</div><div class="v">@Fmt.Ms(r?.Current.P95Ms)</div></div>
+            <div class="metric"><div class="k">Previous p95</div><div class="v">@Fmt.Ms(r?.Previous.P95Ms)</div></div>
+            <div class="metric"><div class="k">Change</div><div class="v">@(r?.P95ChangeMs is null ? "—" : Fmt.SignedMs(r.P95ChangeMs) + " (" + Fmt.SignedPct(r.P95ChangePct) + ")")</div></div>
+            <div class="metric"><div class="k">TTFB p95</div><div class="v">@Fmt.Ms(r?.Current.TtfbP95Ms)</div></div>
+        </div>
+        @if (s.CurrentTrend.Count == 0)
+        {
+            <div class="empty"><b>No latency data in this range</b></div>
+        }
+        else
+        {
+            @LatencyChart.Render(s.Periods, s.CurrentTrend, s.PreviousTrend, Model.Project.TimeZone, $"Daily p95 for {Model.Item.Url}")
+            <div class="legend"><span>p95 (current period)</span><span class="prev">p95 (previous period)</span></div>
+        }
+        <p class="muted small">
+            @(r?.Current.Scheduled ?? 0) scheduled checks · @(r?.Current.Failures ?? 0) failed (@(r?.Current.Timeouts ?? 0) timeouts) ·
+            availability @Fmt.Pct(r?.Current.Availability, 2) · coverage @Fmt.Pct(r?.Current.Coverage, 1) of @(r?.Current.Expected ?? 0) expected ·
+            @(r?.Current.OtherSamples ?? 0) re-check/manual samples excluded from statistics.
+        </p>
+    </section>
+    <section class="panel">
+        <h2>Found on</h2>
+        @if (Model.Item.Referrers.Count == 0)
+        {
+            <p class="muted">@(Model.Item.Origin == PageOrigin.Manual ? "Added manually." : "This is the project's base URL.")</p>
+        }
+        else
+        {
+            <ul class="small" style="padding-left:18px;margin:0">
+                @foreach (var refr in Model.Item.Referrers.OrderBy(x => x.Kind).ThenBy(x => x.ReferrerUrl))
+                {
+                    <li style="word-break:break-all"><span class="muted">@(refr.Kind == PageOrigin.Sitemap ? "sitemap" : "linked from")</span> <code>@refr.ReferrerUrl</code></li>
+                }
+            </ul>
+        }
+        <h2 style="margin-top:16px">Incidents</h2>
+        @if (Model.RelatedIncidents.Count == 0) { <p class="muted">None.</p> }
+        @foreach (var i in Model.RelatedIncidents)
+        {
+            <div class="small"><a href="/p/@Model.Project.Slug/incidents/@i.Number">@i.Code</a> @i.Title <span class="pill @i.Status.ToString().ToLowerInvariant()">@i.Status</span></div>
+        }
+    </section>
+</div>
+
+<div class="grid split">
+    <section class="panel">
+        <h2>Recent checks</h2>
+        @if (Model.Recent.Count == 0) { <div class="empty"><b>No checks yet</b>The first check is scheduled.</div> }
+        else
+        {
+            <div class="table-wrap"><table class="data">
+                <thead><tr><th>Time (@Model.Project.TimeZone)</th><th>Trigger</th><th>Outcome</th><th class="num">TTFB</th><th class="num">Total</th><th class="hide-sm">Redirect / error</th><th class="hide-sm">Probe</th></tr></thead>
+                <tbody>
+                @foreach (var o in Model.Recent)
+                {
+                    var (oc, ol) = Fmt.Outcome(o.Outcome, o.StatusCode);
+                    <tr><td class="nowrap">@Model.Local(o.At, "MMM d, HH:mm:ss")</td><td>@o.Trigger.ToString().ToLowerInvariant()</td>
+                        <td><span class="status @oc">@ol</span></td><td class="num">@Fmt.Ms(o.TtfbMs)</td><td class="num">@Fmt.Ms(o.TotalMs)</td>
+                        <td class="hide-sm small" style="word-break:break-all">@(o.Error ?? (o.RedirectTo is null ? "" : "→ " + o.RedirectTo))</td><td class="hide-sm small">@o.ProbeId</td></tr>
+                }
+                </tbody>
+            </table></div>
+        }
+    </section>
+    <section class="panel">
+        <h2>Page settings</h2>
+        @if (Model.Project.IsDemo) { <p class="muted">Demo pages are read-only.</p> }
+        else
+        {
+            <form method="post" asp-page-handler="Settings" asp-route-days="@Model.Range">
+                <div class="field"><label asp-for="Priority">Priority</label>
+                    <select asp-for="Priority"><option>Critical</option><option>Normal</option><option>Low</option></select></div>
+                <div class="field"><label asp-for="IntervalMinutes">Interval override (minutes)</label>
+                    <input asp-for="IntervalMinutes" type="number" min="1" max="1440" placeholder="Use the priority default" />
+                    <div class="help">Default for @Model.Item.Priority: @Fmt.Interval(Model.Item.Priority switch { PagePriority.Critical => Model.Project.Schedule.CriticalIntervalSeconds, PagePriority.Low => Model.Project.Schedule.LowIntervalSeconds, _ => Model.Project.Schedule.NormalIntervalSeconds }).</div></div>
+                <div class="field"><label asp-for="ExpectedText">Expected content (optional)</label>
+                    <input asp-for="ExpectedText" type="text" maxlength="500" placeholder="Text the HTML must contain" /></div>
+                <button class="btn primary" type="submit">Save</button>
+            </form>
+            <hr style="border:0;border-top:1px solid var(--border);margin:16px 0" />
+            <div class="toolbar">
+                @if (Model.Item.Status == PageStatus.Active)
+                {
+                    <form method="post" asp-page-handler="Status" asp-route-status="Excluded" class="inline"><button class="btn small" type="submit">Exclude</button></form>
+                    <form method="post" asp-page-handler="Status" asp-route-status="Archived" class="inline"><button class="btn small" type="submit">Archive</button></form>
+                }
+                else
+                {
+                    <form method="post" asp-page-handler="Status" asp-route-status="Active" class="inline"><button class="btn small" type="submit">Restore monitoring</button></form>
+                }
+            </div>
+            <p class="muted small">Excluding or archiving stops checks and keeps all history.</p>
+        }
+    </section>
+</div>

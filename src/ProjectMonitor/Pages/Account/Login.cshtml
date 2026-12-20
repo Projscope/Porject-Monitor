@@ -1,0 +1,23 @@
+@page "/account/login"
+@model ProjectMonitor.Pages.Account.LoginModel
+@{ Layout = "_AuthLayout"; ViewData["Title"] = "Sign in"; }
+<div class="panel">
+    <h2>Sign in</h2>
+    @if (Model.Message is not null)
+    {
+        <div class="alert error" role="alert">@Model.Message</div>
+    }
+    <form method="post">
+        <input type="hidden" asp-for="ReturnUrl" />
+        <div class="field">
+            <label asp-for="UserName">User name</label>
+            <input asp-for="UserName" type="text" autocomplete="username" required autofocus />
+        </div>
+        <div class="field">
+            <label asp-for="Password">Password</label>
+            <input asp-for="Password" type="password" autocomplete="current-password" required />
+        </div>
+        <div class="field"><label class="check"><input asp-for="Remember" type="checkbox" /> Keep me signed in on this device</label></div>
+        <button class="btn primary" type="submit">Sign in</button>
+    </form>
+</div>

@@ -1,0 +1,70 @@
+﻿@inject ProjectMonitor.Web.ProjectContext Ctx
+@{
+    var current = Ctx.Current;
+    var section = ViewData["Section"] as string ?? "";
+    var days = Ctx.Days;
+    var openIncidents = ViewData["OpenIncidents"] as int?;
+    string Nav(string s) => s == section ? "page" : "false";
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@(ViewData["Title"] is string t ? t + " · " : "")Project Monitor</title>
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body>
+<div class="shell">
+    <aside class="sidebar" id="sidebar">
+        <div class="mobile-bar">
+            <span class="brand"><partial name="_Logo" /> Project Monitor</span>
+            <button type="button" aria-controls="sidebar" aria-expanded="false" onclick="var s=document.getElementById('sidebar');var o=s.classList.toggle('open');this.setAttribute('aria-expanded',o)">Menu</button>
+        </div>
+        <div class="side-body">
+            <a class="brand" href="/"><partial name="_Logo" /> Project Monitor</a>
+            @if (Ctx.Projects.Count > 0)
+            {
+                <details class="switcher">
+                    <summary aria-label="Switch project">
+                        <span>@(current?.Name ?? "Choose a project")</span>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                    </summary>
+                    <ul>
+                        @foreach (var p in Ctx.Projects)
+                        {
+                            <li><a href="/p/@p.Slug@(section is "pages" or "incidents" or "settings" ? "/" + section : "")?days=@days" aria-current="@(p.Id == current?.Id ? "true" : null)">@p.Name</a></li>
+                        }
+                        <li><a href="/projects/new">+ Register a project</a></li>
+                    </ul>
+                </details>
+            }
+            @if (current is not null)
+            {
+                <nav class="nav" aria-label="Project">
+                    <a href="/p/@current.Slug?days=@days" aria-current="@Nav("overview")"><partial name="_Icon" model="@("home")" /> Overview</a>
+                    <a href="/p/@current.Slug/pages?days=@days" aria-current="@Nav("pages")"><partial name="_Icon" model="@("pages")" /> Pages</a>
+                    <a href="/p/@current.Slug/incidents" aria-current="@Nav("incidents")"><partial name="_Icon" model="@("alert")" /> Incidents
+                        @if (openIncidents > 0) { <span class="count" aria-label="@openIncidents open">@openIncidents</span> }</a>
+                    <a href="/p/@current.Slug/integrations" aria-current="@Nav("integrations")"><partial name="_Icon" model="@("link")" /> Integrations</a>
+                    <a href="/p/@current.Slug/settings" aria-current="@Nav("settings")"><partial name="_Icon" model="@("gear")" /> Settings</a>
+                </nav>
+            }
+            <div class="side-foot">
+                <a href="/inbox">Notifications</a>
+                <a href="/settings/security">Security</a>
+                <form method="post" action="/account/logout" class="inline">@Html.AntiForgeryToken()<button type="submit">Sign out @User.Identity?.Name</button></form>
+            </div>
+        </div>
+    </aside>
+    <main class="main" id="main">
+        @if (current?.IsDemo == true)
+        {
+            <div class="demo-banner" role="note"><b>Demo data.</b> This project is seeded with synthetic observations on a reserved <code>.example</code> domain. It is never probed and is separate from your real projects.</div>
+        }
+        @RenderBody()
+    </main>
+</div>
+@await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

@@ -1,0 +1,101 @@
+@page "/p/{slug}/incidents/{number:int?}"
+@model ProjectMonitor.Pages.Project.IncidentsModel
+@{
+    ViewData["Title"] = "Incidents · " + Model.Project.Name;
+    var sel = Model.Selected;
+    string Tab(string key) => Model.Status == key ? "true" : null!;
+}
+<div class="page-head">
+    <div>
+        <div class="crumbs">Projects / <b>@Model.Project.Name</b></div>
+        <h1>Incidents</h1>
+    </div>
+</div>
+
+<div class="grid incident-split">
+    <section class="panel" aria-label="Incident list">
+        <nav class="seg" aria-label="Status" style="margin-bottom:12px">
+            <a href="/p/@Model.Project.Slug/incidents?status=all" aria-current="@Tab("all")">All (@Model.AllCount)</a>
+            <a href="/p/@Model.Project.Slug/incidents?status=open" aria-current="@Tab("open")">Open (@Model.OpenCount)</a>
+            <a href="/p/@Model.Project.Slug/incidents?status=resolved" aria-current="@Tab("resolved")">Resolved (@Model.ResolvedCount)</a>
+        </nav>
+        @if (Model.List.Count == 0)
+        {
+            <div class="empty"><b>No incidents</b>Incidents open after @Model.Project.Incidents.ConsecutiveFailures consecutive failed checks of a page.</div>
+        }
+        <ul class="inc-list">
+            @foreach (var i in Model.List)
+            {
+                <li><a href="/p/@Model.Project.Slug/incidents/@i.Number?status=@Model.Status" aria-current="@(i.Number == sel?.Number ? "true" : null)">
+                    <b>@i.Code</b> <span class="pill @i.Status.ToString().ToLowerInvariant()">@i.Status</span>
+                    <div style="font-weight:600;margin-top:2px">@i.Title</div>
+                    <div class="muted small">@Model.Local(i.OpenedAt) · @i.Resources.Count affected</div>
+                </a></li>
+            }
+        </ul>
+    </section>
+
+    <section class="panel" aria-label="Incident detail">
+        @if (sel is null)
+        {
+            <div class="empty"><b>Select an incident</b></div>
+        }
+        else
+        {
+            <div class="toolbar" style="justify-content:space-between">
+                <div class="toolbar"><h2 style="margin:0;font-size:1.8rem">@sel.Code</h2><span class="pill @sel.Status.ToString().ToLowerInvariant()">@sel.Status</span></div>
+                @if (sel.Status == IncidentStatus.Open && !Model.Project.IsDemo)
+                {
+                    <form method="post" asp-page-handler="Acknowledge" asp-route-number="@sel.Number" asp-route-status="@Model.Status" class="inline">
+                        <button class="btn primary" type="submit">Acknowledge</button>
+                    </form>
+                }
+            </div>
+            <h3 style="font-size:1.45rem;margin:10px 0 2px">@sel.Title</h3>
+            <div class="muted">@Model.Project.Environment · @sel.Module · cause <code>@sel.CauseKey</code></div>
+            @if (sel.Status == IncidentStatus.Acknowledged)
+            {
+                <p class="alert info small" style="margin-top:10px">Acknowledged by @sel.AcknowledgedBy at @Model.Local(sel.AcknowledgedAt). Checks keep running and the incident closes automatically on recovery.</p>
+            }
+            <div class="metrics" style="margin:14px 0">
+                <div class="metric"><div class="k">Observed</div><div class="v">@sel.Observed</div></div>
+                <div class="metric"><div class="k">Expected</div><div class="v">@sel.Expected</div></div>
+                <div class="metric"><div class="k">Failed checks</div><div class="v">@sel.FailureCount</div></div>
+                <div class="metric"><div class="k">Last success before</div><div class="v" style="font-size:1.05rem">@Model.Local(sel.LastSuccessBeforeAt)</div></div>
+            </div>
+            <p class="muted small">Policy: opens after @Model.Project.Incidents.ConsecutiveFailures consecutive failed checks of a page (scheduled, re-check or manual). Repeat failures update this incident without new alerts.</p>
+
+            <h3>Affected resources</h3>
+            <div class="table-wrap"><table class="data">
+                <thead><tr><th>Resource</th><th>First failed</th><th>Last failed</th><th>Last observed</th><th>State</th></tr></thead>
+                <tbody>
+                @foreach (var res in sel.Resources.OrderBy(x => x.FirstFailedAt))
+                {
+                    <tr><td class="url-cell"><a href="/p/@Model.Project.Slug/pages/@res.ResourceId" title="@res.Label">@res.Label</a></td>
+                        <td class="nowrap">@Model.Local(res.FirstFailedAt)</td><td class="nowrap">@Model.Local(res.LastFailedAt)</td>
+                        <td>@res.LastObserved</td>
+                        <td>@if (res.RecoveredAt is { } rec) { <span class="status ok">Recovered @Model.Local(rec)</span> } else { <span class="status bad">Failing</span> }</td></tr>
+                }
+                </tbody>
+            </table></div>
+
+            <h3 style="margin-top:18px">Timeline</h3>
+            <ul class="timeline">
+                @foreach (var e in sel.Events)
+                {
+                    <li><span></span><b class="nowrap">@Model.Local(e.At)</b>
+                        <span>@(e.Type switch {
+                            "first-failure" => "First failed check",
+                            "opened" => "Incident opened",
+                            "acknowledged" => $"Acknowledged by {e.Actor} via {e.Channel}",
+                            "recovered" => "Recovered — incident closed",
+                            "resource-added" => "Another page failed with the same cause",
+                            "resource-recovered" => "A page recovered",
+                            "resource-failed-again" => "A recovered page failed again",
+                            _ => e.Type }) @(e.Detail is null ? "" : "· " + e.Detail)</span></li>
+                }
+            </ul>
+            <p class="muted small">Times in @Model.Project.TimeZone. Deployment events will appear in this timeline once Jobs &amp; Deployments is enabled.</p>
+        }
+    </section>
+</div>

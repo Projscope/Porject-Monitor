@@ -1,0 +1,182 @@
+@page "/p/{slug}/pages"
+@model ProjectMonitor.Pages.Project.PagesModel
+@{
+    ViewData["Title"] = "Pages · " + Model.Project.Name;
+    var sel = Model.Selected;
+    string SortLink(string key, string label) =>
+        $"<a href=\"{Model.Query(sort: key)}\"{(Model.Sort == key ? " aria-sort=\"descending\"" : "")}>{label}{(Model.Sort == key ? " ▾" : "")}</a>";
+}
+<div class="page-head">
+    <div>
+        <div class="crumbs">Projects / <b>@Model.Project.Name</b></div>
+        <h1>Pages</h1>
+        <div class="sub">@(new Uri(Model.Project.BaseUrl).Host)</div>
+    </div>
+    <nav class="seg" aria-label="Range">
+        @foreach (var d in Periods.QuickRanges)
+        {
+            <a href="@Model.Query(days: d)" aria-current="@(d == Model.Range ? "true" : null)">@d days</a>
+        }
+    </nav>
+</div>
+
+@if (Model.Flash is not null) { <div class="alert info" role="status">@Model.Flash</div> }
+@if (Request.Query.ContainsKey("registered")) { <div class="alert ok" role="status">Project registered. Discovery is running; pages appear below as they are found.</div> }
+
+@if (sel is not null && Model.SelectedRow is { } sr)
+{
+    <section class="panel" style="margin-bottom:16px" aria-labelledby="sel-title">
+        <div class="toolbar" style="justify-content:space-between;margin-bottom:8px">
+            <h2 id="sel-title" style="margin:0"><code>@UrlTools.Path(sr.Url)</code> response time</h2>
+            <div class="metrics">
+                <div class="metric"><div class="k">p95 current</div><div class="v">@Fmt.Ms(sel.P95Ms)</div></div>
+                <div class="metric"><div class="k">p95 previous</div><div class="v">@Fmt.Ms(sel.PreviousP95Ms)</div></div>
+                @if (sel.P95ChangePct is { } c) { <span class="badge-change @(c < 0 ? "down" : "")">@Fmt.SignedPct(c)</span> }
+            </div>
+        </div>
+        @if (sel.CurrentTrend.Count == 0)
+        {
+            <div class="empty"><b>No latency data for this range yet</b>Successful scheduled checks will appear here.</div>
+        }
+        else
+        {
+            @LatencyChart.Render(sel.Periods, sel.CurrentTrend, sel.PreviousTrend, Model.Project.TimeZone, $"Daily p95 for {sr.Url}")
+            <div class="legend"><span>p95 (current period)</span><span class="prev">p95 (previous period)</span></div>
+        }
+    </section>
+}
+
+<section class="panel" aria-labelledby="mp">
+    <div class="toolbar" style="justify-content:space-between;margin-bottom:12px">
+        <h2 id="mp" style="margin:0">Monitored pages</h2>
+        <div class="toolbar">
+            <nav class="seg" aria-label="Filter">
+                <a href="@Model.Query(show: "active")" aria-current="@(Model.Show == "active" ? "true" : null)">Active</a>
+                <a href="@Model.Query(show: "problems")" aria-current="@(Model.Show == "problems" ? "true" : null)">Needs attention</a>
+                <a href="@Model.Query(show: "missing")" aria-current="@(Model.Show == "missing" ? "true" : null)">Missing</a>
+                <a href="@Model.Query(show: "all")" aria-current="@(Model.Show == "all" ? "true" : null)">All</a>
+            </nav>
+            @if (!Model.Project.IsDemo)
+            {
+                <form method="post" asp-page-handler="CheckAll" class="inline js-trigger" asp-route-days="@Model.Range">
+                    <button class="btn small" type="submit">Check all</button>
+                </form>
+                <form method="post" asp-page-handler="Rediscover" class="inline js-trigger">
+                    <button class="btn small" type="submit" disabled="@Model.DiscoveryRunning">@(Model.DiscoveryRunning ? "Discovery running…" : "Rediscover now")</button>
+                </form>
+            }
+            <span class="muted small" style="margin-left:auto">Search Console: not connected</span>
+        </div>
+    </div>
+    <p class="muted small" style="margin-top:-4px">
+        @if (Model.LastDiscovery is { } run)
+        {
+            <text>Last discovery @Fmt.Ago(run.FinishedAt ?? run.StartedAt, Model.Now): @run.PagesFound pages found, @run.NewPages new, @run.MissingPages missing, @run.BrokenLinks broken links, @run.Requests requests.@(run.Notes is null ? "" : " " + run.Notes + ".")</text>
+        }
+        else
+        {
+            <text>Discovery has not finished yet.</text>
+        }
+        Latency is the total HTML fetch time of successful scheduled checks. Δ compares p95 with the previous @Model.Range days.
+    </p>
+
+    @if (Model.Rows.Count == 0)
+    {
+        <div class="empty"><b>No pages here</b>@(Model.Show == "active" ? "Discovery will add pages; you can also add one below." : "Nothing matches this filter.")</div>
+    }
+    else
+    {
+        <div class="table-wrap">
+        <table class="data">
+            <thead><tr>
+                <th>@Html.Raw(SortLink("url", "Page"))</th>
+                <th>@Html.Raw(SortLink("status", "Status"))</th>
+                <th class="num">Median</th>
+                <th class="num">@Html.Raw(SortLink("p95", "p95"))</th>
+                <th class="num hide-sm">Prev p95</th>
+                <th class="num">@Html.Raw(SortLink("regression", "Δ p95"))</th>
+                <th class="num hide-sm" title="Scheduled checks in the current period">Samples</th>
+                <th class="num hide-sm" title="Failed scheduled checks (of which timeouts)">Failures</th>
+                <th class="num hide-sm" title="Completed scheduled checks ÷ expected checks">Coverage</th>
+                <th class="hide-sm">@Html.Raw(SortLink("priority", "Priority"))</th>
+                <th><span class="sr-only">Actions</span></th>
+            </tr></thead>
+            <tbody>
+            @foreach (var r in Model.Rows)
+            {
+                var (css, label) = Fmt.Outcome(r.LastOutcome, r.LastStatusCode);
+                var up = r.P95ChangePct > 0;
+                <tr class="@(r.PageId == Model.SelectedRow?.PageId ? "selected" : "")" data-page="@r.PageId">
+                    <td class="url-cell"><a href="/p/@Model.Project.Slug/pages/@r.PageId?days=@Model.Range" title="@r.Url">@UrlTools.Path(r.Url)</a>
+                        @if (r.MissingFromDiscovery) { <span class="pill neutral small" title="Not found by the last discovery run. History is kept.">missing</span> }
+                        @if (r.Status != PageStatus.Active) { <span class="pill neutral small">@r.Status.ToString().ToLowerInvariant()</span> }
+                        <div class="muted small"><a href="@Model.Query(page: r.PageId)" class="muted">chart</a></div></td>
+                    <td><span class="status @css js-outcome">@label</span>
+                        <div class="muted small js-last">@Fmt.Ago(r.LastCheckedAt, Model.Now)@(r.Status == PageStatus.Active ? " · next " + (r.CheckRunning ? "running" : r.CheckQueued ? "queued" : Fmt.In(r.NextDueAt, Model.Now)) : "")</div></td>
+                    <td class="num">@Fmt.Ms(r.Current.MedianMs)</td>
+                    <td class="num">@Fmt.Ms(r.Current.P95Ms)</td>
+                    <td class="num hide-sm">@Fmt.Ms(r.Previous.P95Ms)</td>
+                    <td class="num">
+                        @if (r.P95ChangeMs is null) { <span class="muted" title="No baseline in the previous period">no baseline</span> }
+                        else { <span class="delta @(up ? "up" : "down")" title="@Fmt.SignedMs(r.P95ChangeMs)">@Fmt.SignedPct(r.P95ChangePct)</span><div class="muted small">@Fmt.SignedMs(r.P95ChangeMs)</div> }
+                    </td>
+                    <td class="num hide-sm">@r.Current.Scheduled.ToString("N0")</td>
+                    <td class="num hide-sm">@r.Current.Failures@(r.Current.Timeouts > 0 ? $" ({r.Current.Timeouts} t/o)" : "")</td>
+                    <td class="num hide-sm">@Fmt.Pct(r.Current.Coverage, 0)</td>
+                    <td class="hide-sm">@r.Priority</td>
+                    <td>
+                        @if (r.Status == PageStatus.Active && !Model.Project.IsDemo)
+                        {
+                            <form method="post" asp-page-handler="Check" asp-route-pageId="@r.PageId" class="inline js-trigger" data-status="/p/@Model.Project.Slug/pages/@r.PageId/status">
+                                <button class="btn small" type="submit">Check now</button>
+                            </form>
+                        }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+        </div>
+    }
+</section>
+
+@if (!Model.Project.IsDemo)
+{
+    <section class="panel" style="margin-top:16px" aria-labelledby="add">
+        <h2 id="add">Add a page</h2>
+        <form method="post" asp-page-handler="Add" class="toolbar">
+            <label class="sr-only" for="NewUrl">URL</label>
+            <input id="NewUrl" asp-for="NewUrl" type="text" placeholder="/checkout or https://… on an approved host" style="flex:1;min-width:220px" />
+            <label class="sr-only" for="NewPriority">Priority</label>
+            <select asp-for="NewPriority" style="width:auto"><option>Critical</option><option selected>Normal</option><option>Low</option></select>
+            <button class="btn primary" type="submit">Add and check</button>
+        </form>
+    </section>
+}
+
+@section Scripts {
+<script>
+// Check now: post without leaving the page, then poll the read-only status endpoint until the worker finishes.
+document.querySelectorAll('form.js-trigger').forEach(function (form) {
+  form.addEventListener('submit', async function (ev) {
+    ev.preventDefault();
+    var btn = form.querySelector('button'); var label = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Queued…';
+    var res = await fetch(form.action, { method: 'POST', body: new FormData(form), headers: { 'Accept': 'application/json' } });
+    var data = await res.json().catch(function () { return { message: 'Request failed' }; });
+    var url = form.dataset.status;
+    if (!url || res.status !== 202) { btn.textContent = data.message; setTimeout(function () { btn.textContent = label; btn.disabled = false; if (!url && res.status === 202) location.reload(); }, 2500); return; }
+    var row = form.closest('tr'); var started = Date.now();
+    var timer = setInterval(async function () {
+      var s = await (await fetch(url, { headers: { 'Accept': 'application/json' } })).json();
+      btn.textContent = s.state === 'running' ? 'Running…' : s.state === 'queued' ? 'Queued…' : label;
+      if (s.state === 'idle' || Date.now() - started > 60000) {
+        clearInterval(timer); btn.disabled = false; btn.textContent = label;
+        var o = row.querySelector('.js-outcome'); o.className = 'status js-outcome ' + s.outcomeCss; o.textContent = s.outcome;
+        row.querySelector('.js-last').textContent = s.lastChecked + ' · next ' + s.nextDue;
+      }
+    }, 2000);
+  });
+});
+</script>
+}

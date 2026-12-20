@@ -1,0 +1,27 @@
+@page "/setup"
+@model ProjectMonitor.Pages.SetupModel
+@{ Layout = "_AuthLayout"; ViewData["Title"] = "Set up"; }
+<div class="panel">
+    <h2>Create the administrator</h2>
+    <p class="muted small">This page is available only until the first account exists. The administrator can see and manage every project.</p>
+    @foreach (var e in Model.Errors)
+    {
+        <div class="alert error" role="alert">@e</div>
+    }
+    <form method="post">
+        <div class="field">
+            <label asp-for="UserName">User name</label>
+            <input asp-for="UserName" type="text" autocomplete="username" required />
+        </div>
+        <div class="field">
+            <label asp-for="Password">Password</label>
+            <input asp-for="Password" type="password" autocomplete="new-password" minlength="12" required />
+            <div class="help">At least 12 characters. A passphrase is fine.</div>
+        </div>
+        <div class="field">
+            <label asp-for="TimeZone">Display time zone</label>
+            <input asp-for="TimeZone" type="text" placeholder="e.g. Europe/Berlin or UTC" />
+        </div>
+        <button class="btn primary" type="submit">Create administrator</button>
+    </form>
+</div>

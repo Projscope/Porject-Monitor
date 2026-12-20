@@ -1,0 +1,121 @@
+@page "/p/{slug}"
+@model ProjectMonitor.Pages.Project.OverviewModel
+@{
+    ViewData["Title"] = "Overview · " + Model.Project.Name;
+    var s = Model.Summary;
+    var change = s.P95ChangePct;
+    var pageQuery = Model.SelectedPage is { } sp ? $"&focus={sp}" : "";
+    var selectedUrl = Model.PageOptions.FirstOrDefault(p => p.Id == Model.SelectedPage).Url;
+}
+<div class="page-head">
+    <div>
+        <div class="crumbs">Projects / <b>@Model.Project.Name</b></div>
+        <h1>Overview</h1>
+        <div class="sub">@(new Uri(Model.Project.BaseUrl).Host) · @Model.Project.Environment</div>
+    </div>
+</div>
+
+<div class="grid cards" style="margin-bottom:16px">
+    <div class="panel card">
+        <div class="icon i-indigo"><partial name="_Icon" model="@("copy")" /></div>
+        <div><div class="label">Monitored pages</div><div class="value">@Model.MonitoredPages</div>
+            <div class="hint">@(Model.LastDiscovery is { } ld ? $"Last discovery {Fmt.Ago(ld.FinishedAt ?? ld.StartedAt, Model.Now)}" : "Discovery has not run yet")</div></div>
+    </div>
+    <div class="panel card">
+        <div class="icon i-warn"><partial name="_Icon" model="@("warn")" /></div>
+        <div><div class="label">Open incidents</div><div class="value">@Model.OpenIncidents</div>
+            <div class="hint"><a href="/p/@Model.Project.Slug/incidents">View incidents</a></div></div>
+    </div>
+    <div class="panel card">
+        <div class="icon i-ok"><partial name="_Icon" model="@("check")" /></div>
+        <div><div class="label">Availability</div><div class="value">@Fmt.Pct(s.Availability, 2)</div>
+            <div class="hint" title="Successful scheduled checks ÷ completed scheduled checks over the last @Model.Range days. Re-checks, manual checks and missed intervals are not counted.">
+                @s.ScheduledChecks.ToString("N0") scheduled checks · coverage @Fmt.Pct(s.Coverage, 0) · @Model.Range d</div></div>
+    </div>
+</div>
+
+<div class="grid split" style="margin-bottom:16px">
+    <section class="panel" aria-labelledby="rt">
+        <div class="toolbar" style="justify-content:space-between;margin-bottom:10px">
+            <h2 id="rt" style="margin:0">Response time</h2>
+            <div class="toolbar">
+                <form method="get" class="inline">
+                    <input type="hidden" name="days" value="@Model.Range" />
+                    <label class="sr-only" for="page-select">Page</label>
+                    <select id="page-select" name="focus" onchange="this.form.submit()" style="width:auto;max-width:260px">
+                        <option value="">Project (comparable pages)</option>
+                        @foreach (var p in Model.PageOptions)
+                        {
+                            <option value="@p.Id" selected="@(p.Id == Model.SelectedPage)">@UrlTools.Path(p.Url)</option>
+                        }
+                    </select>
+                    <noscript><button class="btn small" type="submit">Show</button></noscript>
+                </form>
+                <nav class="seg" aria-label="Range">
+                    @foreach (var d in Periods.QuickRanges)
+                    {
+                        <a href="?days=@d@pageQuery" aria-current="@(d == Model.Range ? "true" : null)">@(d)d</a>
+                    }
+                </nav>
+            </div>
+        </div>
+        <div class="metrics" style="margin-bottom:8px">
+            <div class="metric"><div class="k">p95 current</div><div class="v">@Fmt.Ms(s.P95Ms)</div></div>
+            <div class="metric"><div class="k">p95 previous</div><div class="v">@Fmt.Ms(s.PreviousP95Ms)</div></div>
+            @if (change is not null)
+            {
+                <span class="badge-change @(change < 0 ? "down" : "")">@Fmt.SignedPct(change)</span>
+            }
+            <div class="metric"><div class="k">Median</div><div class="v">@Fmt.Ms(s.MedianMs)</div></div>
+        </div>
+        @if (s.CurrentTrend.Count == 0)
+        {
+            <div class="empty"><b>No latency data yet</b>Successful scheduled checks will appear here after the first runs.</div>
+        }
+        else
+        {
+            @LatencyChart.Render(s.Periods, s.CurrentTrend, s.PreviousTrend, Model.Project.TimeZone,
+                $"Daily p95 response time, last {Model.Range} days versus the previous {Model.Range} days")
+            <div class="legend"><span>p95 (current period)</span>@if (s.PreviousTrend.Count > 0) {<span class="prev">p95 (previous period)</span>}</div>
+        }
+        <p class="muted small" style="margin:8px 0 0">
+            @if (s.SelectedPage)
+            {
+                <text>Selected page: <code>@selectedUrl</code>.</text>
+            }
+            else if (!s.HasBaseline)
+            {
+                <text>Project trend: samples pooled across the @s.CohortPages pages checked so far. No previous @Model.Range-day period to compare with yet.</text>
+            }
+            else
+            {
+                <text>Project trend: samples pooled across the @s.CohortPages pages with data in both periods (each sample weighs the same).</text>
+            }
+            Figures use successful scheduled checks only. Period: @Model.Local(s.Periods.Current.From) – @Model.Local(s.Periods.Current.To) (@Model.Project.TimeZone).
+            No deployment events are recorded yet; markers appear once Jobs &amp; Deployments is enabled.
+        </p>
+    </section>
+    <section class="panel" aria-labelledby="sv">
+        <h2 id="sv">Search visibility</h2>
+        <div class="empty" style="padding:16px 4px"><b>Not connected</b>Google Search Console impressions and clicks appear here once the integration is connected. Local monitoring works without it.</div>
+    </section>
+</div>
+
+<section class="panel" aria-labelledby="oi">
+    <h2 id="oi">Open incident</h2>
+    @if (Model.ActiveIncident is { } inc)
+    {
+        <div class="inc-banner">
+            <span class="dot" aria-hidden="true"></span>
+            <b>@inc.Code</b>
+            <span style="flex:1;min-width:200px">@inc.Title</span>
+            <span class="pill @inc.Status.ToString().ToLowerInvariant()">@inc.Status</span>
+            <span class="muted">@inc.Observed · since @Model.Local(inc.OpenedAt)</span>
+            <a class="btn primary" href="/p/@Model.Project.Slug/incidents/@inc.Number">View incident</a>
+        </div>
+    }
+    else
+    {
+        <div class="empty" style="padding:14px"><b>No open incidents</b>All monitored pages are passing their checks.</div>
+    }
+</section>

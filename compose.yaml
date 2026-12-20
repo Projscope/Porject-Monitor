@@ -1,0 +1,54 @@
+# Project Monitor core deployment: exactly two always-on containers, app and postgres.
+# Start:   docker compose up -d --build
+# Demo:    docker compose --profile fixture up -d --build   (adds a static fixture site to monitor)
+name: project-monitor
+
+services:
+  app:
+    build: .
+    image: project-monitor:slice1
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__Monitor: "Host=postgres;Database=projectmonitor;Username=projectmonitor;Password=${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}"
+      Probe__Id: "${PROBE_ID:-app@compose}"
+      Demo__Seed: "${DEMO_SEED:-false}"
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    volumes:
+      - app-data:/data           # data-protection keys and pre-migration backups
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512M }
+
+  postgres:
+    image: postgres:16-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: projectmonitor
+      POSTGRES_USER: projectmonitor
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}"
+    # No published port: PostgreSQL stays on the internal Compose network.
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U projectmonitor -d projectmonitor"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 1G }
+
+  # Optional, for the local demonstration only: a static site under our control (http://fixture/).
+  fixture:
+    profiles: ["fixture"]
+    image: nginx:1.27-alpine
+    volumes:
+      - ./deploy/fixture-site:/usr/share/nginx/html:ro
+
+volumes:
+  app-data:
+  pg-data:

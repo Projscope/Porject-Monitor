@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+.local/
+.git/
+.vs/
+.claude/
+handoff-extract/
+docs/
+tests/
+.env

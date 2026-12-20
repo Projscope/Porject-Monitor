@@ -1,0 +1,25 @@
+@page "/inbox"
+@model ProjectMonitor.Pages.InboxModel
+@{ ViewData["Title"] = "Notifications"; var now = DateTimeOffset.UtcNow; }
+<div class="page-head"><div><h1>Notifications</h1><div class="sub">Delivered through the in-app inbox. Web Push, Telegram and Slack arrive in the next release.</div></div></div>
+<section class="panel">
+    @if (Model.Messages.Count == 0) { <div class="empty"><b>No notifications yet</b>Incident openings, recoveries and sign-in lockouts appear here.</div> }
+    else
+    {
+        <div class="table-wrap"><table class="data">
+            <thead><tr><th>When</th><th>Project</th><th>Notification</th><th class="hide-sm">Type</th></tr></thead>
+            <tbody>
+            @foreach (var m in Model.Messages)
+            {
+                var slug = Model.ProjectNames.ContainsKey(m.ProjectId) ? null : "";
+                <tr>
+                    <td class="nowrap" title="@m.CreatedAt.UtcDateTime.ToString("u")">@Fmt.Ago(m.CreatedAt, now)</td>
+                    <td>@(Model.ProjectNames.TryGetValue(m.ProjectId, out var n) ? n : "System")</td>
+                    <td><b>@m.Title</b><div class="muted small">@m.Body</div></td>
+                    <td class="hide-sm">@(m.Urgent ? "Urgent" : "Info")</td>
+                </tr>
+            }
+            </tbody>
+        </table></div>
+    }
+</section>

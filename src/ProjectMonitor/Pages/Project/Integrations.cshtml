@@ -1,0 +1,23 @@
+@page "/p/{slug}/integrations"
+@model ProjectMonitor.Pages.Project.IntegrationsModel
+@{ ViewData["Title"] = "Integrations · " + Model.Project.Name; }
+<div class="page-head">
+    <div>
+        <div class="crumbs">Projects / <b>@Model.Project.Name</b></div>
+        <h1>Integrations</h1>
+        <div class="sub">Optional. Core monitoring never depends on a connector.</div>
+    </div>
+</div>
+<div class="grid cards">
+    @foreach (var (name, what) in new[] {
+        ("Google Search Console", "Impressions, clicks and URL Inspection for priority pages."),
+        ("Google Analytics 4", "Traffic metrics per page."),
+        ("Chrome UX Report", "Real-user performance with its native 28-day window.") })
+    {
+        <div class="panel">
+            <h3>@name</h3>
+            <p class="muted small">@what</p>
+            <span class="status neutral">Not connected · available in a later release</span>
+        </div>
+    }
+</div>

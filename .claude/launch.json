@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "project-monitor",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "src/ProjectMonitor", "--launch-profile", "http", "--no-launch-profile-browser"],
+      "port": 5249
+    }
+  ]
+}

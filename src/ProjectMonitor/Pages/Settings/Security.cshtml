@@ -1,0 +1,44 @@
+@page "/settings/security"
+@model ProjectMonitor.Pages.Settings.SecurityModel
+@{ ViewData["Title"] = "Security"; }
+<div class="page-head"><div><h1>Security</h1><div class="sub">Sign-in lockout: 3 failed attempts lock the account and the source IP for n × 5 minutes (n = lockout number, max 24 h).</div></div></div>
+@if (Model.Flash is not null) { <div class="alert ok" role="status">@Model.Flash</div> }
+@if (!Model.IsAdmin) { <div class="alert info">Only administrators can manage lockouts.</div> }
+else
+{
+    <div class="grid split">
+        <section class="panel">
+            <h2>Locked accounts</h2>
+            @if (Model.LockedUsers.Count == 0) { <p class="muted">None.</p> }
+            @foreach (var u in Model.LockedUsers)
+            {
+                <div class="toolbar" style="justify-content:space-between;border-top:1px solid var(--border);padding:8px 0">
+                    <div><b>@u.UserName</b> <span class="muted small">until @u.LockoutEnd?.UtcDateTime.ToString("u") · lockout @u.LockoutCount</span></div>
+                    <form method="post" asp-page-handler="UnlockUser" asp-route-userName="@u.UserName" class="inline"><button class="btn small" type="submit">Unlock</button></form>
+                </div>
+            }
+            <h2 style="margin-top:18px">Locked sources</h2>
+            @if (Model.LockedSources.Count == 0) { <p class="muted">None.</p> }
+            @foreach (var s in Model.LockedSources)
+            {
+                <div class="toolbar" style="justify-content:space-between;border-top:1px solid var(--border);padding:8px 0">
+                    <div><code>@s.Key</code> <span class="muted small">@s.Category · until @s.LockedUntil.UtcDateTime.ToString("u") · lockout @s.LockoutNumber</span></div>
+                    <form method="post" asp-page-handler="UnlockSource" asp-route-category="@s.Category" asp-route-key="@s.Key" class="inline"><button class="btn small" type="submit">Unlock</button></form>
+                </div>
+            }
+            <p class="muted small">If no administrator can sign in: <code>docker compose exec app ./ProjectMonitor unlock &lt;user&gt;</code>. IP lockouts are held in memory and also clear on restart.</p>
+        </section>
+        <section class="panel">
+            <h2>Recent sign-in events</h2>
+            <div class="table-wrap"><table class="data">
+                <thead><tr><th>When (UTC)</th><th>Event</th><th>User</th><th class="hide-sm">IP</th><th class="hide-sm">Detail</th></tr></thead>
+                <tbody>
+                @foreach (var a in Model.Recent)
+                {
+                    <tr><td class="nowrap small">@a.At.UtcDateTime.ToString("MM-dd HH:mm:ss")</td><td>@a.Action · @a.Outcome</td><td>@a.Actor</td><td class="hide-sm">@a.IpAddress</td><td class="hide-sm small">@a.Detail</td></tr>
+                }
+                </tbody>
+            </table></div>
+        </section>
+    </div>
+}

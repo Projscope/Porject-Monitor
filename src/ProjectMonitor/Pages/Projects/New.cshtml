@@ -1,0 +1,47 @@
+@page "/projects/new"
+@model ProjectMonitor.Pages.Projects.NewModel
+@{ ViewData["Title"] = "Register a project"; }
+<div class="page-head">
+    <div>
+        <div class="crumbs">Projects / <b>New</b></div>
+        <h1>Register a project</h1>
+        <div class="sub">Register once. Discovery reads robots.txt and sitemaps, follows internal links, then checks every page on its schedule.</div>
+    </div>
+</div>
+<div class="panel" style="max-width:760px">
+    @if (Model.Error is not null) { <div class="alert error" role="alert">@Model.Error</div> }
+    <form method="post">
+        <div class="form-grid">
+            <div class="field"><label asp-for="Name">Name</label><input asp-for="Name" type="text" required placeholder="Meshdiff" /></div>
+            <div class="field"><label asp-for="Environment">Environment</label><input asp-for="Environment" type="text" placeholder="production" /></div>
+        </div>
+        <div class="field">
+            <label asp-for="BaseUrl">Domain (base URL)</label>
+            <input asp-for="BaseUrl" type="url" required placeholder="https://meshdiff.com/" />
+        </div>
+        <div class="field">
+            <label asp-for="ApprovedHosts">Other approved hosts</label>
+            <input asp-for="ApprovedHosts" type="text" placeholder="www.meshdiff.com, docs.meshdiff.com" />
+            <div class="help">The probe only contacts the base URL's host and these hosts, including when following redirects.</div>
+        </div>
+        <div class="form-grid">
+            <div class="field">
+                <label asp-for="NormalIntervalMinutes">Default check interval</label>
+                <select asp-for="NormalIntervalMinutes">
+                    <option value="1">Every minute</option>
+                    <option value="5">Every 5 minutes (recommended)</option>
+                    <option value="15">Every 15 minutes</option>
+                    <option value="30">Every 30 minutes</option>
+                    <option value="60">Every hour</option>
+                </select>
+                <div class="help">For normal pages. Critical pages default to 1 min, low-priority pages to 30 min.</div>
+            </div>
+            <div class="field"><label asp-for="TimeZone">Display time zone</label><input asp-for="TimeZone" type="text" placeholder="UTC" /></div>
+        </div>
+        <div class="field">
+            <label class="check"><input asp-for="AllowPrivateAddresses" type="checkbox" /> This site is on a private network (home lab, office LAN)</label>
+            <div class="help">Allows probes to private, loopback and link-local addresses for this project only. Leave off for public sites.</div>
+        </div>
+        <button class="btn primary" type="submit">Register and start discovery</button>
+    </form>
+</div>
